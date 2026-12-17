@@ -8,6 +8,7 @@ import { Feather } from '@expo/vector-icons';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { AnimatedButton } from '@/components/common/AnimatedButton';
+import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { AnimatedText } from '@/components/common/AnimatedText';
 import { LetterThemePickerModal } from '@/components/diary/LetterThemePickerModal';
 import {
@@ -100,38 +101,32 @@ export function LetterThemeScreen({ navigation, route }: LetterThemeScreenProps)
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={styles.iconButton}
-            accessibilityRole="button"
-            accessibilityLabel="Назад"
-          >
-            <Feather name="chevron-left" size={26} color={colors.light.text.primary} />
-          </Pressable>
-          <View style={styles.headerActions}>
-            <Pressable
-              onPress={() => setPickerOpen(true)}
-              style={styles.iconButton}
-              accessibilityRole="button"
-              accessibilityLabel="Найти тему"
-            >
-              <Feather name="search" size={20} color={colors.light.text.primary} />
-            </Pressable>
-            {unusedThemes.length > 0 ? (
+        <ScreenHeader
+          title="Письмо"
+          onBack={() => navigation.goBack()}
+          right={
+            <View style={styles.headerActions}>
               <Pressable
-                onPress={rerollTheme}
+                onPress={() => setPickerOpen(true)}
                 style={styles.iconButton}
                 accessibilityRole="button"
-                accessibilityLabel="Другая тема"
+                accessibilityLabel="Найти тему"
               >
-                <Feather name="shuffle" size={20} color={colors.light.text.primary} />
+                <Feather name="search" size={20} color={colors.light.text.primary} />
               </Pressable>
-            ) : (
-              <View style={styles.iconButton} />
-            )}
-          </View>
-        </View>
+              {unusedThemes.length > 0 ? (
+                <Pressable
+                  onPress={rerollTheme}
+                  style={styles.iconButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Другая тема"
+                >
+                  <Feather name="shuffle" size={20} color={colors.light.text.primary} />
+                </Pressable>
+              ) : null}
+            </View>
+          }
+        />
 
         {isLoading ? (
           <View style={styles.center}>
@@ -195,13 +190,6 @@ const styles = StyleSheet.create({
   },
   safe: {
     flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 16,
   },
   headerActions: {
     flexDirection: 'row',

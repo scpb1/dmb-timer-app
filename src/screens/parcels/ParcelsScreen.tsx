@@ -12,6 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { UndoSnackbar } from '@/components/events/UndoSnackbar';
 import { ParcelCard } from '@/components/parcels/ParcelCard';
 import { ParcelDetailModal } from '@/components/parcels/ParcelDetailModal';
@@ -29,7 +30,7 @@ import type {
   ParcelStatus,
   ParcelStatusFilter,
 } from '@/types/parcels';
-import { useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import {
   filterParcels,
@@ -125,33 +126,40 @@ export function ParcelsScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <ScreenHeader
-            title="Посылки"
-            right={
-              <View style={styles.headerActions}>
-                <Pressable
-                  style={styles.headerButton}
-                  onPress={() => setSettingsVisible(true)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Напоминание"
-                >
-                  <Feather name="bell" size={22} color={theme.text.primary} />
-                </Pressable>
-                <Pressable
-                  style={styles.headerButton}
-                  onPress={() => setKindMenuVisible(true)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Добавить посылку или передачку"
-                >
-                  <Feather name="plus" size={24} color={theme.text.primary} />
-                </Pressable>
-              </View>
-            }
+        <ScreenHeader
+          title="Посылки"
+          right={
+            <View style={styles.headerActions}>
+              <Pressable
+                style={styles.headerButton}
+                onPress={() => setSettingsVisible(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Напоминание"
+              >
+                <Feather name="bell" size={22} color={theme.text.primary} />
+              </Pressable>
+              <Pressable
+                style={styles.headerButton}
+                onPress={() => setKindMenuVisible(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Добавить посылку или передачку"
+              >
+                <Feather name="plus" size={24} color={theme.text.primary} />
+              </Pressable>
+            </View>
+          }
+        />
+        <ScreenPageTabs>
+          <SegmentedControl options={KIND_FILTERS} value={kindFilter} onChange={setKindFilter} />
+          <SegmentedControl
+            options={STATUS_FILTERS}
+            value={statusFilter}
+            onChange={setStatusFilter}
+            compact
           />
-        </View>
+        </ScreenPageTabs>
 
         {isLoading ? (
           <View style={styles.loader}>
@@ -185,18 +193,6 @@ export function ParcelsScreen() {
                 ) : null}
 
                 <ParcelStatGrid stats={stats} />
-
-                <View style={styles.filterWrap}>
-                  <SegmentedControl options={KIND_FILTERS} value={kindFilter} onChange={setKindFilter} />
-                </View>
-                <View style={styles.filterWrap}>
-                  <SegmentedControl
-                    options={STATUS_FILTERS}
-                    value={statusFilter}
-                    onChange={setStatusFilter}
-                    compact
-                  />
-                </View>
               </View>
             }
             ListEmptyComponent={
@@ -263,9 +259,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: 96,
   },
-  header: {
-    paddingHorizontal: 20,
-  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -284,7 +277,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.screenPadding,
     paddingBottom: 24,
     gap: 10,
     flexGrow: 1,
@@ -307,9 +300,6 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
     lineHeight: 20,
-  },
-  filterWrap: {
-    marginTop: 2,
   },
   empty: {
     paddingVertical: 48,

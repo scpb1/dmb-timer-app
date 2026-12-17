@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
 import type { StackNavigationProp } from '@react-navigation/stack';
 
 import { ScreenHeader } from '@/components/common/ScreenHeader';
@@ -40,6 +39,7 @@ import {
 } from '@/services/diaryLock';
 import { lockDiarySession } from '@/services/diarySession';
 import { FEATURES } from '@/constants';
+import { layout } from '@/theme';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 import { logger } from '@/utils/logger';
@@ -286,18 +286,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.safe} edges={['top']}>
-        <View style={styles.topRow}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            hitSlop={12}
-            style={styles.backButton}
-            accessibilityRole="button"
-            accessibilityLabel="Назад"
-          >
-            <Feather name="chevron-left" size={26} color={colors.light.text.primary} />
-          </Pressable>
-          <ScreenHeader title="Настройки" />
-        </View>
+        <ScreenHeader title="Настройки" onBack={() => navigation.goBack()} />
 
         {isSwitchingDatabase ? (
           <View style={styles.loader}>
@@ -467,19 +456,7 @@ const styles = StyleSheet.create({
   },
   safe: {
     flex: 1,
-    paddingHorizontal: 20,
     paddingBottom: 96,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backButton: {
-    width: 36,
-    height: 52,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    marginRight: 4,
   },
   loader: {
     flex: 1,
@@ -493,6 +470,7 @@ const styles = StyleSheet.create({
     color: colors.light.text.secondary,
   },
   content: {
+    paddingHorizontal: layout.screenPadding,
     gap: 14,
     paddingBottom: 32,
   },

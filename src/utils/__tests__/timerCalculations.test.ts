@@ -463,11 +463,22 @@ describe('getTimerVizSummaryCopy', () => {
   it('в процентах remaining и elapsed меняют героя', () => {
     const remaining = getTimerVizSummaryCopy(progress, 'percent', 2, 'remaining', 'service');
     const elapsed = getTimerVizSummaryCopy(progress, 'percent', 2, 'elapsed', 'service');
+    const percents = getServiceDisplayPercents(progress, 2);
 
     expect(remaining.heroSuffix).toBe(' осталось');
     expect(elapsed.heroSuffix).toBe(' прошло');
     expect(remaining.heroIncludesPercent).toBe(true);
-    expect(remaining.heroValue).not.toBe(elapsed.heroValue);
+    expect(remaining.heroValue).toBe(formatProgressPercent(percents.remaining, 2));
+    expect(elapsed.heroValue).toBe(formatProgressPercent(percents.passed, 2));
+  });
+
+  it('в сетке дней проценты в углу совпадают с режимом прошло/осталось', () => {
+    const percents = getServiceDisplayPercents(progress, 2);
+    const remaining = getTimerVizSummaryCopy(progress, 'days', 2, 'remaining', 'service');
+    const elapsed = getTimerVizSummaryCopy(progress, 'days', 2, 'elapsed', 'service');
+
+    expect(remaining.metaPrimary).toBe(`${formatProgressPercent(percents.remaining, 2)}%`);
+    expect(elapsed.metaPrimary).toBe(`${formatProgressPercent(percents.passed, 2)}%`);
   });
 
   it('до призыва не зависит от centerDisplay', () => {

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,14 +17,14 @@ import { format } from 'date-fns';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 
+import { DiaryBlockRow, diaryBlockActions } from '@/components/diary/DiaryBlockRow';
 import { DiaryDateButton } from '@/components/diary/DiaryDateButton';
-import { DiaryImageBlockView } from '@/components/diary/DiaryImageBlock';
-import { DiaryParagraph } from '@/components/diary/DiaryParagraph';
 import { DiaryToolbar } from '@/components/diary/DiaryToolbar';
 import { persistDiaryPhoto, readImageSize, removeDiaryPhotoIfOwned, useDiaryEntry } from '@/hooks/useDiary';
+import { layout } from '@/theme';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
-import type { DiaryBlock, DiaryKind, DiaryParagraphBlock, DiaryTextStyle } from '@/types/diary';
+import type { DiaryBlock, DiaryKind, DiaryTextStyle } from '@/types/diary';
 import { DEFAULT_DIARY_TEXT_STYLE } from '@/types/diary';
 import {
   applyStyleToRange,
@@ -40,6 +40,7 @@ import {
   styleAtOffset,
 } from '@/utils/diaryContent';
 import { logger } from '@/utils/logger';
+import { pickImageAssets } from '@/utils/pickImageAssets';
 
 interface DiaryEditorProps {
   kind: DiaryKind;
@@ -55,125 +56,6 @@ interface Selection {
   start: number;
   end: number;
 }
-
-const diaryBlockActions = {
-  focus: (_id: string) => {},
-  changeSpans: (_id: string, _spans: DiaryParagraphBlock['spans']) => {},
-  selection: (_id: string, _start: number, _end: number) => {},
-  selectImage: (_id: string) => {},
-  deleteImage: (_id: string) => {},
-  moveImage: (_id: string, _translationY: number) => {},
-  resizeImage: (_id: string, _widthRatio: number) => {},
-  drag: (_active: boolean) => {},
-  layout: (_id: string, _y: number, _height: number) => {},
-  inputRef: (_id: string, _ref: TextInput | null) => {},
-};
-
-const paragraphHandlers = new Map<
-  string,
-  {
-    onFocus: () => void;
-    onChangeSpans: (spans: DiaryParagraphBlock['spans']) => void;
-    onSelectionChange: (start: number, end: number) => void;
-    inputRef: (ref: TextInput | null) => void;
-  }
->();
-
-function paragraphHandlersFor(id: string) {
-  let handlers = paragraphHandlers.get(id);
-  if (!handlers) {
-    handlers = {
-      onFocus: () => diaryBlockActions.focus(id),
-      onChangeSpans: (spans) => diaryBlockActions.changeSpans(id, spans),
-      onSelectionChange: (start, end) => diaryBlockActions.selection(id, start, end),
-      inputRef: (ref) => diaryBlockActions.inputRef(id, ref),
-    };
-    paragraphHandlers.set(id, handlers);
-  }
-  return handlers;
-}
-
-const imageHandlers = new Map<
-  string,
-  {
-    onSelect: () => void;
-    onDelete: () => void;
-    onMoveEnd: (translationY: number) => void;
-    onResize: (widthRatio: number) => void;
-  }
->();
-
-function imageHandlersFor(id: string) {
-  let handlers = imageHandlers.get(id);
-  if (!handlers) {
-    handlers = {
-      onSelect: () => diaryBlockActions.selectImage(id),
-      onDelete: () => diaryBlockActions.deleteImage(id),
-      onMoveEnd: (translationY) => diaryBlockActions.moveImage(id, translationY),
-      onResize: (widthRatio) => diaryBlockActions.resizeImage(id, widthRatio),
-    };
-    imageHandlers.set(id, handlers);
-  }
-  return handlers;
-}
-
-const DiaryBlockRow = memo(function DiaryBlockRow({
-  block,
-  typingStyle,
-  editable,
-  selected,
-  workWidth,
-  workHeight,
-}: {
-  block: DiaryBlock;
-  typingStyle: DiaryTextStyle;
-  editable: boolean;
-  selected: boolean;
-  workWidth: number;
-  workHeight: number;
-}) {
-  if (block.type === 'paragraph') {
-    const handlers = paragraphHandlersFor(block.id);
-    return (
-      <View
-        onLayout={(event) => {
-          diaryBlockActions.layout(block.id, event.nativeEvent.layout.y, event.nativeEvent.layout.height);
-        }}
-      >
-        <DiaryParagraph
-          block={block}
-          typingStyle={typingStyle}
-          editable={editable}
-          inputRef={handlers.inputRef}
-          onFocus={handlers.onFocus}
-          onChangeSpans={handlers.onChangeSpans}
-          onSelectionChange={handlers.onSelectionChange}
-        />
-      </View>
-    );
-  }
-
-  const handlers = imageHandlersFor(block.id);
-  return (
-    <View
-      onLayout={(event) => {
-        diaryBlockActions.layout(block.id, event.nativeEvent.layout.y, event.nativeEvent.layout.height);
-      }}
-    >
-      <DiaryImageBlockView
-        block={block}
-        selected={selected}
-        workWidth={workWidth}
-        workHeight={workHeight}
-        onSelect={handlers.onSelect}
-        onDelete={handlers.onDelete}
-        onMoveEnd={handlers.onMoveEnd}
-        onResize={handlers.onResize}
-        onDragActiveChange={diaryBlockActions.drag}
-      />
-    </View>
-  );
-});
 
 /** Общий лист дневника: текст, фото, форматирование, сохранение */
 export function DiaryEditor({
@@ -314,7 +196,6 @@ export function DiaryEditor({
   const handleParagraphSelection = (blockId: string, start: number, end: number) => {
     setSelectedImageId(null);
     setSelection({ start, end });
-    setSelection({ start, end });
     const block = blocksRef.current.find((item) => item.id === blockId);
     if (block?.type === 'paragraph') {
       setTypingStyle(styleAtOffset(block.spans, start));
@@ -369,37 +250,33 @@ export function DiaryEditor({
   };
 
   const pickFromLibrary = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к галерее');
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.85,
-      allowsMultipleSelection: false,
+    const assets = await pickImageAssets({
+      source: 'library',
+      deniedMessage: 'Разрешите доступ к галерее',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.85,
+        allowsMultipleSelection: false,
+      },
     });
-
-    if (!result.canceled && result.assets[0]?.uri) {
-      await insertPickedPhoto(result.assets[0].uri);
+    const uri = assets?.[0]?.uri;
+    if (uri) {
+      await insertPickedPhoto(uri);
     }
   };
 
   const pickFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к камере');
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.85,
+    const assets = await pickImageAssets({
+      source: 'camera',
+      deniedMessage: 'Разрешите доступ к камере',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.85,
+      },
     });
-
-    if (!result.canceled && result.assets[0]?.uri) {
-      await insertPickedPhoto(result.assets[0].uri);
+    const uri = assets?.[0]?.uri;
+    if (uri) {
+      await insertPickedPhoto(uri);
     }
   };
 
@@ -606,11 +483,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    height: layout.screenHeaderHeight,
+    paddingHorizontal: layout.screenPadding,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 12,
     gap: 8,
   },
   headerRight: {
@@ -640,13 +516,13 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
     color: colors.light.text.secondary,
-    paddingHorizontal: 16,
+    paddingHorizontal: layout.screenPadding,
     paddingBottom: 8,
   },
   paper: {
     flex: 1,
     zIndex: 0,
-    marginHorizontal: 16,
+    marginHorizontal: layout.screenPadding,
     marginBottom: 16,
     borderRadius: 4,
     backgroundColor: 'rgba(255, 253, 246, 0.72)',

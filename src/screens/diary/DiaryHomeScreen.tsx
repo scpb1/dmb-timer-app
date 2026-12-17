@@ -16,7 +16,7 @@ import { useDatabaseProfile } from '@/hooks/useDatabaseProfile';
 import { resolveLetterDestination, useDiaryCalendar } from '@/hooks/useDiary';
 import { isDiaryLockEnabled } from '@/services/diaryLock';
 import { useDiarySessionUnlocked } from '@/services/diarySession';
-import { colors, useAppTheme } from '@/theme';
+import { colors, layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import type { DiaryStackParamList } from '@/types/navigation';
 
@@ -105,7 +105,11 @@ export function DiaryHomeScreen({ navigation }: DiaryHomeScreenProps) {
             </Pressable>
           }
         />
-        {databaseProfile === 'sandbox' ? <SandboxModeBanner /> : null}
+        {databaseProfile === 'sandbox' ? (
+          <View style={styles.bannerWrap}>
+            <SandboxModeBanner />
+          </View>
+        ) : null}
 
         <ScrollView
           style={styles.scroll}
@@ -199,13 +203,16 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    paddingHorizontal: 20,
     paddingBottom: 96,
+  },
+  bannerWrap: {
+    paddingHorizontal: layout.screenPadding,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
+    paddingHorizontal: layout.screenPadding,
     paddingBottom: 24,
   },
   subtitle: {

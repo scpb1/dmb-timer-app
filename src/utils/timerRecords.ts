@@ -169,13 +169,15 @@ export interface LoadedTimerRecords {
   allTimers: ActiveTimer[];
 }
 
-export async function loadTimerRecords(): Promise<LoadedTimerRecords> {
+type ConfigReader = (key: string) => Promise<string | null>;
+
+async function loadTimerRecordsWithReader(readConfig: ConfigReader): Promise<LoadedTimerRecords> {
   const [enlistmentRaw, demobilizationRaw, customRaw, activeId, partnerNameRaw] = await Promise.all([
-    getConfig(CONFIG_KEYS.ENLISTMENT_DATE),
-    getConfig(CONFIG_KEYS.DEMOBILIZATION_DATE),
-    getConfig(CONFIG_KEYS.CUSTOM_TIMERS_DATA),
-    getConfig(CONFIG_KEYS.ACTIVE_TIMER_ID),
-    getConfig(CONFIG_KEYS.PARTNER_NAME),
+    readConfig(CONFIG_KEYS.ENLISTMENT_DATE),
+    readConfig(CONFIG_KEYS.DEMOBILIZATION_DATE),
+    readConfig(CONFIG_KEYS.CUSTOM_TIMERS_DATA),
+    readConfig(CONFIG_KEYS.ACTIVE_TIMER_ID),
+    readConfig(CONFIG_KEYS.PARTNER_NAME),
   ]);
 
   const partnerName = partnerNameRaw ?? '';
@@ -204,4 +206,23 @@ export async function loadTimerRecords(): Promise<LoadedTimerRecords> {
     activeTimer,
     allTimers,
   };
+}
+
+export async function loadTimerRecords(): Promise<LoadedTimerRecords> {
+  return loadTimerRecordsWithReader(getConfig);
+}
+
+export async function loadTimerRecordsReadOnly(
+  getConfigs: (keys: readonly string[]) => Promise<Record<string, string | null>>,
+): Promise<LoadedTimerRecords> {
+  const keys = [
+    CONFIG_KEYS.ENLISTMENT_DATE,
+    CONFIG_KEYS.DEMOBILIZATION_DATE,
+    CONFIG_KEYS.CUSTOM_TIMERS_DATA,
+    CONFIG_KEYS.ACTIVE_TIMER_ID,
+    CONFIG_KEYS.PARTNER_NAME,
+  ] as const;
+  const values = await getConfigs(keys);
+  const readConfig: ConfigReader = async (key) => values[key] ?? null;
+  return loadTimerRecordsWithReader(readConfig);
 }

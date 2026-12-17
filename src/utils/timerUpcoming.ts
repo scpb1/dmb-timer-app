@@ -4,6 +4,7 @@ import type { DisplayEvent } from '@/types/events';
 import { formatDaysUntilDate, formatEventDaysUntilCaption } from '@/utils/eventCalculations';
 import { PREDEFINED_EVENT_IDS } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
+import { getEventGlyph, getHolidayGlyph, type EventGlyph } from '@/utils/eventGlyphs';
 import { formatCount } from '@/utils/inflection';
 import type {
   ProgressBarMode,
@@ -17,6 +18,13 @@ export type TimerUpcomingItem =
   | { kind: 'holiday'; holiday: DisplayHoliday };
 
 export type TimerUpcomingRef = `event:${string}` | `holiday:${string}`;
+
+export function upcomingItemGlyph(item: TimerUpcomingItem | null | undefined): EventGlyph | null {
+  if (!item) {
+    return null;
+  }
+  return item.kind === 'event' ? getEventGlyph(item.event) : getHolidayGlyph(item.holiday);
+}
 
 function upcomingDate(item: TimerUpcomingItem): Date {
   return item.kind === 'event' ? item.event.date : item.holiday.date;
