@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { registerMemoryCacheReset } from '@/services/memoryCaches';
 import { CONFIG_KEYS } from '@/types/config';
 import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
@@ -54,66 +55,114 @@ function formatPinLabel(item: TimerUpcomingItem): string {
   return `${name} · ${dateText}`;
 }
 
+interface UpcomingCache {
+  events: DisplayEvent[];
+  holidays: DisplayHoliday[];
+  defaultListEventIds: string[];
+}
+
+let upcomingCache: UpcomingCache | null = null;
+let upcomingInflight: Promise<UpcomingCache> | null = null;
+
+registerMemoryCacheReset(() => {
+  upcomingCache = null;
+  upcomingInflight = null;
+});
+
+async function fetchUpcomingData(): Promise<UpcomingCache> {
+  try {
+    const [eventsRaw, holidaysRaw, timerRecords] = await Promise.all([
+      getConfig(CONFIG_KEYS.EVENTS_DATA),
+      getConfig(CONFIG_KEYS.HOLIDAYS_DATA),
+      loadTimerRecords(),
+    ]);
+
+    if (!timerRecords.activeTimer) {
+      return { events: [], holidays: [], defaultListEventIds: [] };
+    }
+
+    const range = {
+      start: timerRecords.activeTimer.startDate,
+      end: timerRecords.activeTimer.endDate,
+    };
+    const now = new Date();
+
+    let eventsStorage = parseEventsStorage(eventsRaw);
+    if (timerRecords.enlistmentDate && timerRecords.demobilizationDate) {
+      const migration = migrateEventsStorageDefaultList(
+        eventsStorage,
+        timerRecords.enlistmentDate,
+        timerRecords.demobilizationDate,
+      );
+      eventsStorage = migration.storage;
+      if (migration.changed) {
+        await setConfig(CONFIG_KEYS.EVENTS_DATA, JSON.stringify(eventsStorage));
+      }
+    }
+
+    return {
+      events: buildDisplayEvents(range.start, range.end, eventsStorage, now),
+      holidays: buildDisplayHolidays(parseHolidaysStorage(holidaysRaw), now, range),
+      defaultListEventIds: getDefaultEventListIds(eventsStorage, range.start, range.end),
+    };
+  } catch (error) {
+    logger.error('Ошибка загрузки ближайшего события для таймера', error);
+    return { events: [], holidays: [], defaultListEventIds: [] };
+  }
+}
+
+function loadUpcomingData(): Promise<UpcomingCache> {
+  if (!upcomingInflight) {
+    upcomingInflight = fetchUpcomingData()
+      .then((data) => {
+        upcomingCache = data;
+        return data;
+      })
+      .finally(() => {
+        upcomingInflight = null;
+      });
+  }
+  return upcomingInflight;
+}
+
+/** Список виджетов прогревает события, чтобы настройка открылась уже с ними. */
+export function prefetchTimerUpcoming(): void {
+  void loadUpcomingData();
+}
+
 export function useTimerUpcoming(
   settings: Pick<TimerSettings, 'timerUpcomingPreview' | 'timerUpcomingPinnedRef'>,
 ): UseTimerUpcomingResult {
-  const [events, setEvents] = useState<DisplayEvent[]>([]);
-  const [holidays, setHolidays] = useState<DisplayHoliday[]>([]);
-  const [defaultListEventIds, setDefaultListEventIds] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [events, setEvents] = useState<DisplayEvent[]>(() => upcomingCache?.events ?? []);
+  const [holidays, setHolidays] = useState<DisplayHoliday[]>(() => upcomingCache?.holidays ?? []);
+  const [defaultListEventIds, setDefaultListEventIds] = useState<string[]>(
+    () => upcomingCache?.defaultListEventIds ?? [],
+  );
+  const [isLoading, setIsLoading] = useState(() => upcomingCache == null);
 
   const reload = useCallback(async () => {
-    try {
-      const [eventsRaw, holidaysRaw, timerRecords] = await Promise.all([
-        getConfig(CONFIG_KEYS.EVENTS_DATA),
-        getConfig(CONFIG_KEYS.HOLIDAYS_DATA),
-        loadTimerRecords(),
-      ]);
-
-      if (!timerRecords.activeTimer) {
-        setEvents([]);
-        setHolidays([]);
-        setDefaultListEventIds([]);
-        return;
-      }
-
-      const range = {
-        start: timerRecords.activeTimer.startDate,
-        end: timerRecords.activeTimer.endDate,
-      };
-      const now = new Date();
-
-      let eventsStorage = parseEventsStorage(eventsRaw);
-      if (timerRecords.enlistmentDate && timerRecords.demobilizationDate) {
-        const migration = migrateEventsStorageDefaultList(
-          eventsStorage,
-          timerRecords.enlistmentDate,
-          timerRecords.demobilizationDate,
-        );
-        eventsStorage = migration.storage;
-        if (migration.changed) {
-          await setConfig(CONFIG_KEYS.EVENTS_DATA, JSON.stringify(eventsStorage));
-        }
-      }
-
-      setDefaultListEventIds(
-        getDefaultEventListIds(eventsStorage, range.start, range.end),
-      );
-      setEvents(buildDisplayEvents(range.start, range.end, eventsStorage, now));
-      setHolidays(buildDisplayHolidays(parseHolidaysStorage(holidaysRaw), now, range));
-    } catch (error) {
-      logger.error('Ошибка загрузки ближайшего события для таймера', error);
-      setEvents([]);
-      setHolidays([]);
-      setDefaultListEventIds([]);
-    } finally {
-      setIsLoading(false);
-    }
+    const data = await loadUpcomingData();
+    setEvents(data.events);
+    setHolidays(data.holidays);
+    setDefaultListEventIds(data.defaultListEventIds);
+    setIsLoading(false);
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let cancelled = false;
+    void loadUpcomingData().then((data) => {
+      if (cancelled) {
+        return;
+      }
+      setEvents(data.events);
+      setHolidays(data.holidays);
+      setDefaultListEventIds(data.defaultListEventIds);
+      setIsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const pinOptions = useMemo(() => {
     return mergeTimerUpcomingItems(events, holidays)

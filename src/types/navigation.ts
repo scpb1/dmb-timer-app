@@ -1,3 +1,5 @@
+import type { WidgetCatalogId } from '@/types/widgets';
+
 export type RootStackParamList = {
   Onboarding: undefined;
   Main: undefined;
@@ -19,6 +21,12 @@ export type MainTabParamList = {
   Widgets: undefined;
   Parcels: undefined;
   Support: undefined;
+};
+
+export type WidgetsStackParamList = {
+  WidgetsHome: undefined;
+  WidgetEditor: { catalogId: WidgetCatalogId; savedId?: string; flexible?: boolean };
+  WidgetBackground: undefined;
 };
 
 export type DiaryStackParamList = {

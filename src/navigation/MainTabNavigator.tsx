@@ -9,7 +9,7 @@ import type { MainTabParamList } from '@/types/navigation';
 import { PlaceholderScreen } from '@/screens/common/PlaceholderScreen';
 import { TrackersScreen } from '@/screens/trackers/TrackersScreen';
 import { EventsScreen } from '@/screens/events/EventsScreen';
-import { WidgetsScreen } from '@/screens/widgets/WidgetsScreen';
+import { WidgetsStackNavigator } from './WidgetsStackNavigator';
 import { ParcelsScreen } from '@/screens/parcels/ParcelsScreen';
 import { SupportScreen } from '@/screens/support/SupportScreen';
 import { DiaryStackNavigator } from './DiaryStackNavigator';
@@ -107,11 +107,7 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
           </Tab.Screen>
         ) : null}
         <Tab.Screen name="Widgets">
-          {() => (
-            <TabErrorBoundary>
-              <WidgetsScreen />
-            </TabErrorBoundary>
-          )}
+          {() => <WidgetsStackNavigator />}
         </Tab.Screen>
         {FEATURES.showShopTab ? (
           <Tab.Screen name="Shop">

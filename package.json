@@ -53,6 +53,7 @@
     "react-native-screens": "3.31.1",
     "react-native-svg": "15.2.0",
     "react-native-view-shot": "3.8.0",
+    "widget-pin": "file:./modules/widget-pin",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

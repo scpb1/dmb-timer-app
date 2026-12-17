@@ -1,5 +1,6 @@
 import { startOfDay } from 'date-fns';
 
+import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import {
   normalizeProgressBarMode,
@@ -18,10 +19,17 @@ import {
   type WidgetPreviewSize,
   type WidgetStatsAppearance,
   type WidgetStudioSettings,
+  type WidgetDraft,
   type WidgetSurfaceAppearance,
   type WidgetTimerAppearance,
 } from '@/types/widgets';
 import { getColorTheme } from '@/theme/themes';
+import { parsePinnedMap, parseSavedWidget, previewFrameSizeFromGrid } from '@/utils/widgetDraft';
+import {
+  resolveTimerUpcomingItem,
+  type TimerUpcomingItem,
+  type TimerUpcomingRef,
+} from '@/utils/timerUpcoming';
 
 function clampDim(value: unknown, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -37,7 +45,7 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], fallback:
 }
 
 const FAMILIES: WidgetFamily[] = ['timer', 'holiday', 'stats'];
-const SIZES: WidgetPreviewSize[] = ['small', 'wide', 'tall'];
+const SIZES: WidgetPreviewSize[] = ['small', 'strip', 'wide', 'tall'];
 const STAT_MODES: StatCardMode[] = ['days', 'weeks', 'months'];
 const CENTER: TimerCenterDisplay[] = ['remaining', 'elapsed'];
 const BAR_MODES: ProgressBarMode[] = ['percent', 'days', 'weeks', 'months'];
@@ -54,9 +62,18 @@ function parseSurface(
         ? fallback.backgroundImageUri
         : null;
 
+  const focus = (value: unknown, fallbackFocus: number) => {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return fallbackFocus;
+    }
+    return Math.min(1, Math.max(0, value));
+  };
+
   return {
     backgroundImageUri: uri,
     backgroundDim: clampDim(raw?.backgroundDim, fallback.backgroundDim),
+    backgroundFocusX: focus(raw?.backgroundFocusX, fallback.backgroundFocusX),
+    backgroundFocusY: focus(raw?.backgroundFocusY, fallback.backgroundFocusY),
   };
 }
 
@@ -107,17 +124,29 @@ export function parseWidgetStudioSettings(raw: string | null): WidgetStudioSetti
       timer: { ...DEFAULT_WIDGET_TIMER },
       holiday: { ...DEFAULT_WIDGET_HOLIDAY },
       stats: { ...DEFAULT_WIDGET_STATS },
+      savedWidgets: [],
+      pinned: {},
     };
   }
 
   try {
     const parsed = JSON.parse(raw) as Partial<WidgetStudioSettings>;
+    const savedWidgets = Array.isArray(parsed.savedWidgets)
+      ? parsed.savedWidgets
+          .map((item) => parseSavedWidget(item))
+          .filter((item): item is NonNullable<typeof item> => item != null)
+      : [];
+
     return {
       family: pick(parsed.family, FAMILIES, DEFAULT_WIDGET_STUDIO.family),
       previewSize: pick(parsed.previewSize, SIZES, DEFAULT_WIDGET_STUDIO.previewSize),
       timer: parseTimer(parsed.timer),
       holiday: parseHoliday(parsed.holiday),
       stats: parseStats(parsed.stats),
+      flexibleDotGrid: parsed.flexibleDotGrid === true,
+      flexibleStats: parsed.flexibleStats === true,
+      savedWidgets,
+      pinned: parsePinnedMap(parsed.pinned),
     };
   } catch {
     return {
@@ -125,6 +154,8 @@ export function parseWidgetStudioSettings(raw: string | null): WidgetStudioSetti
       timer: { ...DEFAULT_WIDGET_TIMER },
       holiday: { ...DEFAULT_WIDGET_HOLIDAY },
       stats: { ...DEFAULT_WIDGET_STATS },
+      savedWidgets: [],
+      pinned: {},
     };
   }
 }
@@ -134,11 +165,54 @@ export function serializeWidgetStudioSettings(settings: WidgetStudioSettings): s
 }
 
 export function widgetBackgroundUris(settings: WidgetStudioSettings): string[] {
+  const pinnedUris = Object.values(settings.pinned).map((draft) => draft?.backgroundImageUri);
   return [
     settings.timer.backgroundImageUri,
     settings.holiday.backgroundImageUri,
     settings.stats.backgroundImageUri,
+    ...settings.savedWidgets.map((widget) => widget.backgroundImageUri),
+    ...pinnedUris,
   ].filter((uri): uri is string => Boolean(uri));
+}
+
+export function widgetDraftUpcomingPinnedRef(draft: WidgetDraft): TimerUpcomingRef | null {
+  if (draft.widgetUpcomingPinnedRef) {
+    return draft.widgetUpcomingPinnedRef;
+  }
+  if (draft.pinnedHolidayId) {
+    return `holiday:${draft.pinnedHolidayId}`;
+  }
+  return null;
+}
+
+export function resolveWidgetUpcomingItem(
+  draft: Pick<
+    WidgetDraft,
+    'holidayMode' | 'pinnedHolidayId' | 'widgetUpcomingPinnedRef'
+  >,
+  events: DisplayEvent[],
+  holidays: DisplayHoliday[],
+  now: Date = new Date(),
+): TimerUpcomingItem | null {
+  return resolveTimerUpcomingItem(
+    draft.holidayMode,
+    widgetDraftUpcomingPinnedRef(draft as WidgetDraft),
+    events,
+    holidays,
+    now,
+  );
+}
+
+export function resolveFrameWidgetUpcoming(
+  draft: WidgetDraft,
+  events: DisplayEvent[],
+  holidays: DisplayHoliday[],
+  now: Date = new Date(),
+): TimerUpcomingItem | null {
+  if (draft.catalogId !== 'frame' || !draft.frameShowHoliday) {
+    return null;
+  }
+  return resolveWidgetUpcomingItem(draft, events, holidays, now);
 }
 
 export function resolveWidgetHoliday(
@@ -160,14 +234,13 @@ export function resolveWidgetHoliday(
   return upcoming[0] ?? holidays[0] ?? null;
 }
 
-export function previewFrameSize(size: WidgetPreviewSize): { width: number; height: number } {
-  if (size === 'wide') {
-    return { width: 320, height: 168 };
-  }
-  if (size === 'tall') {
-    return { width: 176, height: 300 };
-  }
-  return { width: 176, height: 176 };
+const PREVIEW_GRID_WIDTH = 320;
+
+export function previewFrameSize(
+  size: WidgetPreviewSize,
+  gridWidth = PREVIEW_GRID_WIDTH,
+): { width: number; height: number } {
+  return previewFrameSizeFromGrid(size, gridWidth);
 }
 
 export type WidgetHex = `#${string}`;

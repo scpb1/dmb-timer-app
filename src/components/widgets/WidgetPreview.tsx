@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { PositionedCoverImage } from '@/components/common/PositionedCoverImage';
 import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { FramedTimerDisplay } from '@/components/timer/FramedTimerDisplay';
 import { SegmentedCircularProgress } from '@/components/timer/SegmentedCircularProgress';
 import { SegmentedLinearProgress } from '@/components/timer/SegmentedLinearProgress';
 import { TimerDotGridDisplay } from '@/components/timer/TimerDotGridDisplay';
 import { TimerStatCard } from '@/components/timer/TimerStatCard';
-import { TimerUnifiedStatCard } from '@/components/timer/TimerUnifiedStatCard';
-import { TimerUpcomingCard } from '@/components/timer/TimerUpcomingCard';
-import { PHOTO_ELEMENT_BORDER_WHEN_SWITCHES_HIDDEN } from '@/types/timer';
+import { WidgetHolidayDisplay } from '@/components/widgets/WidgetHolidayDisplay';
+import { WidgetStatsDisplay } from '@/components/widgets/WidgetStatsDisplay';
 import type { ActiveTimer } from '@/types/timer';
-import type { DisplayHoliday } from '@/types/holidays';
+import type { TimerCenterDisplay } from '@/types/timer';
 import type {
+  WidgetCatalogId,
   WidgetFamily,
   WidgetHolidayAppearance,
   WidgetPreviewSize,
@@ -20,12 +21,11 @@ import type {
   WidgetSurfaceAppearance,
   WidgetTimerAppearance,
 } from '@/types/widgets';
-import { getEventGlyph, getHolidayGlyph } from '@/utils/eventGlyphs';
+import { upcomingItemGlyph, type TimerUpcomingItem } from '@/utils/timerUpcoming';
 import { getBackgroundScrimColor } from '@/utils/timerBackground';
 import {
   getCenterDisplayLabels,
   getCenterDisplayValues,
-  getFrameDisplayValues,
   getLinearDisplayValues,
   getPhaseCardTitle,
   getServiceStatCardPair,
@@ -33,22 +33,19 @@ import {
   type ServiceProgress,
   type TimeBreakdown,
 } from '@/utils/timerCalculations';
-import type { TimerUpcomingItem } from '@/utils/timerUpcoming';
 import { previewFrameSize } from '@/utils/widgetStudio';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 const CIRCULAR_DESIGN = 280;
-const LINEAR_DESIGN = { width: 320, height: 80 };
-const FRAME_DESIGN = { width: 320, height: 300 };
-const DOT_GRID_DESIGN = { width: 320, height: 420 };
-const CARD_DESIGN = { width: 320, height: 96 };
-const STATS_DESIGN = { width: 320, height: 168 };
 const CHROME_INSET = 12;
+const LINEAR_CHROME_INSET = 12;
 
 interface WidgetPreviewProps {
+  catalogId: WidgetCatalogId;
   family: WidgetFamily;
   size: WidgetPreviewSize;
+  centerDisplay: TimerCenterDisplay;
   timer: WidgetTimerAppearance;
   holiday: WidgetHolidayAppearance;
   stats: WidgetStatsAppearance;
@@ -56,8 +53,12 @@ interface WidgetPreviewProps {
   progress: ServiceProgress | null;
   passedBreakdown: TimeBreakdown | null;
   remainingBreakdown: TimeBreakdown | null;
-  holidayItem: DisplayHoliday | null;
+  upcomingItem: TimerUpcomingItem | null;
   frameUpcoming: TimerUpcomingItem | null;
+  /** Не шире колонки списка. */
+  maxWidth?: number;
+  /** Например флажок в правом верхнем углу примера. */
+  corner?: ReactNode;
 }
 
 function ScaledFit({
@@ -95,36 +96,81 @@ function ScaledFit({
   );
 }
 
+function fittedFrame(size: WidgetPreviewSize, gridWidth?: number) {
+  return previewFrameSize(size, gridWidth);
+}
+
 function WidgetChrome({
-  size,
   surface,
+  corner,
+  frame,
+  contentInset = CHROME_INSET,
+  contentAlign = 'center',
   children,
 }: {
-  size: WidgetPreviewSize;
+  corner?: ReactNode;
+  frame: { width: number; height: number };
   surface: WidgetSurfaceAppearance;
+  contentInset?: number;
+  contentAlign?: 'center' | 'stretch';
   children: ReactNode;
 }) {
   const theme = useAppTheme();
-  const frame = previewFrameSize(size);
-  const hasPhoto = Boolean(surface.backgroundImageUri);
+  const photoUri = surface.backgroundImageUri;
+  const [trackedUri, setTrackedUri] = useState(photoUri);
+  const [photoReady, setPhotoReady] = useState(!photoUri);
+  const [painted, setPainted] = useState(false);
+
+  if (trackedUri !== photoUri) {
+    setTrackedUri(photoUri);
+    setPhotoReady(!photoUri);
+  }
+
+  useEffect(() => {
+    let alive = true;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        if (alive) {
+          setPainted(true);
+        }
+      });
+    });
+    return () => {
+      alive = false;
+      cancelAnimationFrame(first);
+      if (second) {
+        cancelAnimationFrame(second);
+      }
+    };
+  }, []);
+
+  const shown = painted && photoReady;
 
   return (
     <View
+      collapsable={false}
       style={[
         styles.chrome,
         {
           width: frame.width,
           height: frame.height,
           borderColor: theme.overlay.border,
+          backgroundColor: theme.background.start,
         },
       ]}
     >
-      {hasPhoto ? (
+      {photoUri ? (
         <>
-          <Image
-            source={{ uri: surface.backgroundImageUri ?? undefined }}
+          <PositionedCoverImage
+            uri={photoUri}
+            focusX={surface.backgroundFocusX}
+            focusY={surface.backgroundFocusY}
+            width={frame.width}
+            height={frame.height}
+            precise
+            onReady={() => setPhotoReady(true)}
             style={StyleSheet.absoluteFill}
-            resizeMode="cover"
           />
           <View
             style={[
@@ -136,7 +182,21 @@ function WidgetChrome({
       ) : (
         <ScreenBackground />
       )}
-      <View style={styles.chromeInner}>{children}</View>
+      <View
+        style={[
+          styles.chromeInner,
+          { padding: contentInset, alignItems: contentAlign === 'stretch' ? 'stretch' : 'center' },
+        ]}
+      >
+        {children}
+      </View>
+      {corner ? <View style={styles.corner}>{corner}</View> : null}
+      {shown ? null : (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.background.start }]}
+        />
+      )}
     </View>
   );
 }
@@ -147,12 +207,16 @@ function TimerBody({
   progress,
   frameUpcoming,
   size,
+  maxWidth: frameMaxWidth,
+  contentInset = CHROME_INSET,
 }: {
   appearance: WidgetTimerAppearance;
   activeTimer: ActiveTimer;
   progress: ServiceProgress;
   frameUpcoming: TimerUpcomingItem | null;
   size: WidgetPreviewSize;
+  maxWidth?: number;
+  contentInset?: number;
 }) {
   const hasPhoto = Boolean(appearance.backgroundImageUri);
   const labels = getCenterDisplayLabels(activeTimer.kind);
@@ -165,9 +229,9 @@ function TimerBody({
   );
   const filledCount = progress.filledSegments[appearance.progressBarMode];
   const segmentCount = progress.segmentCounts[appearance.progressBarMode];
-  const frame = previewFrameSize(size);
-  const maxWidth = frame.width - CHROME_INSET * 2;
-  const maxHeight = frame.height - CHROME_INSET * 2;
+  const frame = fittedFrame(size, frameMaxWidth);
+  const maxWidth = frame.width - contentInset * 2;
+  const maxHeight = frame.height - contentInset * 2;
 
   if (appearance.kind === 'circular') {
     return (
@@ -195,87 +259,106 @@ function TimerBody({
 
   if (appearance.kind === 'linear') {
     return (
-      <ScaledFit
-        designWidth={LINEAR_DESIGN.width}
-        designHeight={LINEAR_DESIGN.height}
-        maxWidth={maxWidth}
-        maxHeight={maxHeight}
-      >
-        <View style={{ width: LINEAR_DESIGN.width }}>
-          <SegmentedLinearProgress
-            mode={appearance.progressBarMode}
-            segmentCount={segmentCount}
-            filledCount={filledCount}
-            display={getLinearDisplayValues(
-              appearance.progressBarMode,
-              progress,
-              appearance.percentDecimalPlaces,
-              appearance.centerDisplay,
-              labels,
-            )}
-            centerDisplay={appearance.centerDisplay}
-            photoBackground={hasPhoto}
-          />
-        </View>
-      </ScaledFit>
+      <View style={styles.linearWidgetBody}>
+        <SegmentedLinearProgress
+          mode={appearance.progressBarMode}
+          segmentCount={segmentCount}
+          filledCount={filledCount}
+          trackWidth={maxWidth}
+          display={getLinearDisplayValues(
+            appearance.progressBarMode,
+            progress,
+            appearance.percentDecimalPlaces,
+            appearance.centerDisplay,
+            labels,
+          )}
+          centerDisplay={appearance.centerDisplay}
+          photoBackground={hasPhoto}
+          layout="widget"
+        />
+      </View>
     );
   }
 
   if (appearance.kind === 'dotGrid') {
     return (
-      <ScaledFit
-        designWidth={DOT_GRID_DESIGN.width}
-        designHeight={DOT_GRID_DESIGN.height}
-        maxWidth={maxWidth}
-        maxHeight={maxHeight}
-      >
-        <View style={{ width: DOT_GRID_DESIGN.width }}>
-          <TimerDotGridDisplay
-            mode={appearance.progressBarMode}
-            progress={progress}
-            endDate={activeTimer.endDate}
-            decimalPlaces={appearance.percentDecimalPlaces}
-            timerKind={activeTimer.kind}
-            cellShape={appearance.cellShape}
-            photoBackground={hasPhoto}
-            centerDisplay={appearance.centerDisplay}
-          />
-        </View>
-      </ScaledFit>
+      <View style={styles.dotGridWidgetBody}>
+        <TimerDotGridDisplay
+          variant="widget"
+          mode={appearance.progressBarMode}
+          progress={progress}
+          endDate={activeTimer.endDate}
+          decimalPlaces={appearance.percentDecimalPlaces}
+          timerKind={activeTimer.kind}
+          cellShape={appearance.cellShape}
+          photoBackground={hasPhoto}
+          centerDisplay={appearance.centerDisplay}
+          contentWidth={maxWidth}
+          contentHeight={maxHeight}
+        />
+      </View>
     );
   }
 
-  const frameDisplay = getFrameDisplayValues(progress, appearance.centerDisplay, labels);
-  const glyph = frameUpcoming
-    ? frameUpcoming.kind === 'event'
-      ? getEventGlyph(frameUpcoming.event)
-      : getHolidayGlyph(frameUpcoming.holiday)
-    : null;
+  const frameDisplay = getCenterDisplayValues(
+    appearance.progressBarMode,
+    progress,
+    appearance.percentDecimalPlaces,
+    appearance.centerDisplay,
+    labels,
+  );
+  const glyph = upcomingItemGlyph(frameUpcoming);
+
+  const frameSide = Math.min(maxWidth, maxHeight);
 
   return (
-    <ScaledFit
-      designWidth={FRAME_DESIGN.width}
-      designHeight={FRAME_DESIGN.height}
-      maxWidth={maxWidth}
-      maxHeight={maxHeight}
-    >
-      <View style={{ width: FRAME_DESIGN.width }}>
-        <FramedTimerDisplay
-          primaryValue={frameDisplay.primaryValue}
-          unitLabel={frameDisplay.unitLabel}
-          upcoming={frameUpcoming}
-          glyph={glyph}
-          photoBackground={hasPhoto}
-          centerDisplay={appearance.centerDisplay}
-        />
-      </View>
-    </ScaledFit>
+    <View style={styles.frameWidgetBody}>
+      <FramedTimerDisplay
+        layout="widget"
+        frameSide={frameSide}
+        primaryValue={frameDisplay.primaryValue}
+        unitLabel={frameDisplay.unitLabel}
+        upcoming={frameUpcoming}
+        glyph={glyph}
+        photoBackground={hasPhoto}
+        centerDisplay={appearance.centerDisplay}
+      />
+    </View>
+  );
+}
+
+export function WidgetPreviewPlaceholder({
+  size,
+  maxWidth,
+}: {
+  size: WidgetPreviewSize;
+  maxWidth?: number;
+}) {
+  const theme = useAppTheme();
+  const fitted = fittedFrame(size, maxWidth);
+
+  return (
+    <View style={[styles.stage, { width: fitted.width }]}>
+      <View
+        style={[
+          styles.chrome,
+          {
+            width: fitted.width,
+            height: fitted.height,
+            borderColor: theme.overlay.border,
+            backgroundColor: theme.background.start,
+          },
+        ]}
+      />
+    </View>
   );
 }
 
 export function WidgetPreview({
+  catalogId,
   family,
   size,
+  centerDisplay,
   timer,
   holiday,
   stats,
@@ -283,17 +366,29 @@ export function WidgetPreview({
   progress,
   passedBreakdown,
   remainingBreakdown,
-  holidayItem,
+  upcomingItem,
   frameUpcoming,
+  maxWidth,
+  corner,
 }: WidgetPreviewProps) {
   const theme = useAppTheme();
   const surface =
     family === 'timer' ? timer : family === 'holiday' ? holiday : stats;
   const hasPhoto = Boolean(surface.backgroundImageUri);
   const phase = progress?.phase ?? 'active';
-  const frame = previewFrameSize(size);
-  const maxWidth = frame.width - CHROME_INSET * 2;
-  const maxHeight = frame.height - CHROME_INSET * 2;
+  const fitted = fittedFrame(size, maxWidth);
+  const chromeInset =
+    family === 'timer' && (timer.kind === 'linear' || timer.kind === 'dotGrid')
+      ? LINEAR_CHROME_INSET
+      : CHROME_INSET;
+  const chromeContentAlign =
+    family === 'timer' && (timer.kind === 'linear' || timer.kind === 'dotGrid')
+      ? 'stretch'
+      : family === 'holiday' || family === 'stats'
+        ? 'stretch'
+        : 'center';
+  const contentWidth = fitted.width - chromeInset * 2;
+  const contentHeight = fitted.height - chromeInset * 2;
 
   let body: ReactNode = (
     <Text style={[styles.empty, { color: theme.text.secondary }]}>Нет дат таймера</Text>
@@ -307,79 +402,104 @@ export function WidgetPreview({
         progress={progress}
         frameUpcoming={frameUpcoming}
         size={size}
+        maxWidth={maxWidth}
+        contentInset={chromeInset}
       />
     );
   }
 
   if (family === 'holiday') {
-    body = holidayItem ? (
-      <ScaledFit
-        designWidth={CARD_DESIGN.width}
-        designHeight={CARD_DESIGN.height}
-        maxWidth={maxWidth}
-        maxHeight={maxHeight}
-      >
-        <View style={{ width: CARD_DESIGN.width }}>
-          <TimerUpcomingCard
-            item={{ kind: 'holiday', holiday: holidayItem }}
-            glyph={getHolidayGlyph(holidayItem)}
+    const upcomingGlyph = upcomingItemGlyph(upcomingItem);
+    body =
+      upcomingItem && upcomingGlyph ? (
+        <View style={styles.holidayWidgetBody}>
+          <WidgetHolidayDisplay
+            item={upcomingItem}
+            glyph={upcomingGlyph}
+            size={size}
             photoBackground={hasPhoto}
-            showBorder={
-              !hasPhoto || PHOTO_ELEMENT_BORDER_WHEN_SWITCHES_HIDDEN.photoUpcomingCardBorder
-            }
           />
         </View>
-      </ScaledFit>
-    ) : (
-      <Text style={[styles.empty, { color: theme.text.secondary }]}>Нет праздников</Text>
-    );
+      ) : (
+        <Text style={[styles.empty, { color: theme.text.secondary }]}>Нет событий</Text>
+      );
   }
 
   if (family === 'stats' && activeTimer && progress && passedBreakdown && remainingBreakdown) {
-    const showBorder =
-      !hasPhoto || PHOTO_ELEMENT_BORDER_WHEN_SWITCHES_HIDDEN.photoStatCardBorder;
-    body = (
-      <ScaledFit
-        designWidth={STATS_DESIGN.width}
-        designHeight={STATS_DESIGN.height}
-        maxWidth={maxWidth}
-        maxHeight={maxHeight}
-      >
-        <View style={{ width: STATS_DESIGN.width }}>
-          {phase === 'active' ? (
-            <TimerUnifiedStatCard
-              elapsed={
-                getServiceStatCardPair(progress, passedBreakdown, remainingBreakdown, stats.mode)
-                  .elapsed
-              }
-              remaining={
-                getServiceStatCardPair(progress, passedBreakdown, remainingBreakdown, stats.mode)
-                  .remaining
-              }
-              photoBackground={hasPhoto}
-              showBorder={showBorder}
-            />
-          ) : (
+  const pair =
+      phase === 'active'
+        ? getServiceStatCardPair(progress, passedBreakdown, remainingBreakdown, stats.mode)
+        : null;
+    const phaseDisplay = getStatCardDisplay(
+      phase === 'before' ? remainingBreakdown : passedBreakdown,
+      stats.mode,
+      { phase, kind: activeTimer.kind, progress },
+    );
+    const soloDisplay =
+      catalogId === 'statsSolo' && pair
+        ? centerDisplay === 'elapsed'
+          ? pair.elapsed
+          : pair.remaining
+        : phaseDisplay;
+    const soloTitle =
+      catalogId === 'statsSolo'
+        ? centerDisplay === 'elapsed'
+          ? 'прошло'
+          : 'осталось'
+        : undefined;
+
+    body =
+      catalogId === 'statsSolo' ? (
+        <View style={styles.statsWidgetBody}>
+          <WidgetStatsDisplay
+            layout="solo"
+            size={size}
+            elapsed={pair?.elapsed ?? soloDisplay}
+            remaining={pair?.remaining ?? soloDisplay}
+            solo={soloDisplay}
+            soloTitle={soloTitle ?? getPhaseCardTitle(phase, activeTimer.kind)}
+            photoBackground={hasPhoto}
+            centerDisplay={centerDisplay}
+          />
+        </View>
+      ) : phase === 'active' && pair ? (
+        <View style={styles.statsWidgetBody}>
+          <WidgetStatsDisplay
+            layout="dual"
+            size={size}
+            elapsed={pair.elapsed}
+            remaining={pair.remaining}
+            photoBackground={hasPhoto}
+          />
+        </View>
+      ) : (
+        <View style={styles.statsWidgetBody}>
+          <ScaledFit
+            designWidth={280}
+            designHeight={120}
+            maxWidth={contentWidth}
+            maxHeight={contentHeight}
+          >
             <TimerStatCard
               title={getPhaseCardTitle(phase, activeTimer.kind)}
-              display={getStatCardDisplay(
-                phase === 'before' ? remainingBreakdown : passedBreakdown,
-                stats.mode,
-                { phase, kind: activeTimer.kind, progress },
-              )}
+              display={phaseDisplay}
               photoBackground={hasPhoto}
-              showBorder={showBorder}
+              showBorder={false}
             />
-          )}
+          </ScaledFit>
         </View>
-      </ScaledFit>
-    );
+      );
   }
 
   return (
-    <View style={styles.stage}>
-      <Text style={[styles.stageHint, { color: theme.text.secondary }]}>Как будет выглядеть</Text>
-      <WidgetChrome size={size} surface={surface}>
+    <View style={[styles.stage, { width: fitted.width }]}>
+      <WidgetChrome
+        surface={surface}
+        corner={corner}
+        frame={fitted}
+        contentInset={chromeInset}
+        contentAlign={chromeContentAlign}
+      >
         {body}
       </WidgetChrome>
     </View>
@@ -389,12 +509,7 @@ export function WidgetPreview({
 const styles = StyleSheet.create({
   stage: {
     alignItems: 'center',
-    paddingVertical: 12,
-    gap: 10,
-  },
-  stageHint: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 12,
+    alignSelf: 'center',
   },
   chrome: {
     borderRadius: layout.cardBorderRadius,
@@ -405,7 +520,41 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: CHROME_INSET,
+  },
+  linearWidgetBody: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+  },
+  dotGridWidgetBody: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+  },
+  frameWidgetBody: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  holidayWidgetBody: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+  },
+  statsWidgetBody: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+  },
+  corner: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    zIndex: 2,
   },
   empty: {
     fontFamily: typography.fontFamily.sans,

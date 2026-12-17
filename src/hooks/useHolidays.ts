@@ -21,7 +21,7 @@ import {
   type HolidayServiceRange,
 } from '@/utils/holidayCalculations';
 import { DEFAULT_HOLIDAY_ICON, normalizeStoredIconName } from '@/utils/eventGlyphs';
-import { normalizeHex } from '@/utils/color';
+import { storedIconColor } from '@/utils/storedIconColor';
 import { rescheduleAppNotifications } from '@/services/holidayNotifications';
 import { loadTimerRecords } from '@/utils/timerRecords';
 import { logger } from '@/utils/logger';
@@ -38,13 +38,6 @@ export interface HolidayFormData {
   icon?: string;
   iconColor?: string;
   highlightMode?: CardHighlightMode;
-}
-
-function storedIconColor(value: string | undefined): string | undefined {
-  if (!value?.trim()) {
-    return undefined;
-  }
-  return normalizeHex(value.trim()) ?? undefined;
 }
 
 interface UseHolidaysResult {

@@ -1,10 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
+import { registerMemoryCacheReset } from '@/services/memoryCaches';
 import { CONFIG_KEYS } from '@/types/config';
 import {
   DEFAULT_WIDGET_STUDIO,
+  WIDGET_CATALOG_LABELS,
+  type WidgetDraft,
   type WidgetFamily,
   type WidgetHolidayAppearance,
   type WidgetStatsAppearance,
@@ -12,6 +24,7 @@ import {
   type WidgetTimerAppearance,
 } from '@/types/widgets';
 import { getConfig, setConfig } from '@/services/database';
+import { pickImageAssets } from '@/utils/pickImageAssets';
 import { persistWidgetBackground, removeWidgetBackground } from '@/utils/widgetBackground';
 import { logger } from '@/utils/logger';
 import {
@@ -19,9 +32,38 @@ import {
   serializeWidgetStudioSettings,
 } from '@/utils/widgetStudio';
 import { refreshHomeWidgets } from '@/utils/timerWidget';
+import { homeWidgetName, WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+import { requestPinWidget } from '@/utils/widgetPin';
 
 let refreshHandle: ReturnType<typeof setTimeout> | null = null;
 let studioWriteChain: Promise<void> = Promise.resolve();
+let studioCache: WidgetStudioSettings | null = null;
+
+function createStudioState(): WidgetStudioSettings {
+  return {
+    ...DEFAULT_WIDGET_STUDIO,
+    timer: { ...DEFAULT_WIDGET_STUDIO.timer },
+    holiday: { ...DEFAULT_WIDGET_STUDIO.holiday },
+    stats: { ...DEFAULT_WIDGET_STUDIO.stats },
+    savedWidgets: [],
+    pinned: {},
+  };
+}
+
+function cloneStudio(settings: WidgetStudioSettings): WidgetStudioSettings {
+  return {
+    ...settings,
+    timer: { ...settings.timer },
+    holiday: { ...settings.holiday },
+    stats: { ...settings.stats },
+    savedWidgets: settings.savedWidgets.map((widget) => ({ ...widget })),
+    pinned: { ...settings.pinned },
+  };
+}
+
+registerMemoryCacheReset(() => {
+  studioCache = null;
+});
 
 function enqueueStudioWrite(work: () => Promise<void>): Promise<void> {
   const next = studioWriteChain.then(work, work);
@@ -51,6 +93,11 @@ interface UseWidgetStudioResult {
   updateStats: (partial: Partial<WidgetStatsAppearance>) => Promise<void>;
   pickBackground: (family: WidgetFamily) => Promise<void>;
   clearBackground: (family: WidgetFamily) => Promise<void>;
+  setFlexibleDotGrid: (value: boolean) => Promise<void>;
+  setFlexibleStats: (value: boolean) => Promise<void>;
+  saveWidget: (draft: WidgetDraft, savedId?: string | null) => Promise<string>;
+  deleteSavedWidget: (id: string) => Promise<void>;
+  pinWidget: (draft: WidgetDraft) => Promise<void>;
 }
 
 function appearanceUri(
@@ -74,14 +121,11 @@ function withBackgroundUri(
   return { ...current, stats: { ...current.stats, backgroundImageUri: uri } };
 }
 
-export function useWidgetStudio(): UseWidgetStudioResult {
-  const [isLoading, setIsLoading] = useState(true);
-  const [settings, setSettings] = useState<WidgetStudioSettings>({
-    ...DEFAULT_WIDGET_STUDIO,
-    timer: { ...DEFAULT_WIDGET_STUDIO.timer },
-    holiday: { ...DEFAULT_WIDGET_STUDIO.holiday },
-    stats: { ...DEFAULT_WIDGET_STUDIO.stats },
-  });
+function useWidgetStudioController(): UseWidgetStudioResult {
+  const [isLoading, setIsLoading] = useState(() => studioCache == null);
+  const [settings, setSettings] = useState<WidgetStudioSettings>(() =>
+    studioCache ? cloneStudio(studioCache) : createStudioState(),
+  );
   const settingsRef = useRef(settings);
   const localRevisionRef = useRef(0);
 
@@ -89,6 +133,7 @@ export function useWidgetStudio(): UseWidgetStudioResult {
     localRevisionRef.current += 1;
     const next = patch(settingsRef.current);
     settingsRef.current = next;
+    studioCache = next;
     setSettings(next);
     await enqueueStudioWrite(() =>
       setConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA, serializeWidgetStudioSettings(next)),
@@ -104,6 +149,7 @@ export function useWidgetStudio(): UseWidgetStudioResult {
         if (!cancelled && localRevisionRef.current === 0) {
           const parsed = parseWidgetStudioSettings(raw);
           settingsRef.current = parsed;
+          studioCache = parsed;
           setSettings(parsed);
         }
       } catch (error) {
@@ -157,18 +203,16 @@ export function useWidgetStudio(): UseWidgetStudioResult {
   const pickBackground = useCallback(
     async (family: WidgetFamily) => {
       try {
-        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permission.granted) {
-          Alert.alert('Нет доступа', 'Разрешите доступ к галерее, чтобы выбрать фон виджета');
-          return;
-        }
-
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-          allowsMultipleSelection: false,
-          quality: 0.85,
+        const assets = await pickImageAssets({
+          source: 'library',
+          deniedMessage: 'Разрешите доступ к галерее, чтобы выбрать фон виджета',
+          picker: {
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsMultipleSelection: false,
+            quality: 0.85,
+          },
         });
-        const sourceUri = !result.canceled ? result.assets[0]?.uri : null;
+        const sourceUri = assets?.[0]?.uri ?? null;
         if (!sourceUri) {
           return;
         }
@@ -198,6 +242,118 @@ export function useWidgetStudio(): UseWidgetStudioResult {
     [persist],
   );
 
+  const setFlexibleDotGrid = useCallback(
+    async (flexibleDotGrid: boolean) => {
+      await persist((current) => ({ ...current, flexibleDotGrid }));
+    },
+    [persist],
+  );
+
+  const setFlexibleStats = useCallback(
+    async (flexibleStats: boolean) => {
+      await persist((current) => ({ ...current, flexibleStats }));
+    },
+    [persist],
+  );
+
+  const saveWidget = useCallback(
+    async (draft: WidgetDraft, savedId?: string | null) => {
+      const id =
+        savedId && settingsRef.current.savedWidgets.some((widget) => widget.id === savedId)
+          ? savedId
+          : `saved-${Date.now()}`;
+      await persist((current) => {
+        const name = WIDGET_CATALOG_LABELS[draft.catalogId];
+        const exists = current.savedWidgets.some((widget) => widget.id === id);
+        if (exists) {
+          return {
+            ...current,
+            savedWidgets: current.savedWidgets.map((widget) =>
+              widget.id === id
+                ? { ...draft, id: widget.id, name: widget.name, savedAt: Date.now() }
+                : widget,
+            ),
+          };
+        }
+        return {
+          ...current,
+          savedWidgets: [
+            { ...draft, id, name, savedAt: Date.now() },
+            ...current.savedWidgets,
+          ],
+        };
+      });
+      return id;
+    },
+    [persist],
+  );
+
+  const deleteSavedWidget = useCallback(
+    async (id: string) => {
+      const removed = settingsRef.current.savedWidgets.find((widget) => widget.id === id);
+      await persist((current) => ({
+        ...current,
+        savedWidgets: current.savedWidgets.filter((widget) => widget.id !== id),
+      }));
+      const uri = removed?.backgroundImageUri;
+      if (!uri) {
+        return;
+      }
+      const stillUsed = [
+        settingsRef.current.timer.backgroundImageUri,
+        settingsRef.current.holiday.backgroundImageUri,
+        settingsRef.current.stats.backgroundImageUri,
+        ...settingsRef.current.savedWidgets.map((widget) => widget.backgroundImageUri),
+        ...Object.values(settingsRef.current.pinned).map((draft) => draft?.backgroundImageUri),
+      ].includes(uri);
+      if (!stillUsed) {
+        await removeWidgetBackground(uri);
+      }
+    },
+    [persist],
+  );
+
+  const pinWidget = useCallback(
+    async (draft: WidgetDraft) => {
+      const widgetName = homeWidgetName(draft.catalogId);
+      await persist((current) => ({
+        ...current,
+        pinned: { ...current.pinned, [widgetName]: { ...draft } },
+      }));
+
+      if (Platform.OS !== 'android') {
+        Alert.alert('Рабочий стол', 'Виджет на домашний экран пока ставится только на Android.');
+        return;
+      }
+
+      const size = WIDGET_SIZE_DP[draft.size];
+      try {
+        const result = await requestPinWidget(widgetName, size.width, size.height);
+        if (result === 'pinned') {
+          return;
+        }
+        if (result === 'unavailable') {
+          Alert.alert(
+            'Нужна новая сборка',
+            'Настройки виджета сохранены. Поставить его на стол получится после сборки приложения с этой версией.',
+          );
+          return;
+        }
+        Alert.alert(
+          'Лаунчер не дал поставить виджет',
+          'Удерживайте палец на рабочем столе, откройте «Виджеты» и выберите «Счётчик ДДД». Оформление уже сохранено.',
+        );
+      } catch (error) {
+        logger.error('Не удалось поставить виджет на рабочий стол', error);
+        Alert.alert(
+          'Не получилось поставить',
+          'Нужна новая сборка приложения. После неё эта кнопка положит виджет на рабочий стол. Оформление уже сохранено.',
+        );
+      }
+    },
+    [persist],
+  );
+
   return {
     isLoading,
     settings,
@@ -208,5 +364,25 @@ export function useWidgetStudio(): UseWidgetStudioResult {
     updateStats,
     pickBackground,
     clearBackground,
+    setFlexibleDotGrid,
+    setFlexibleStats,
+    saveWidget,
+    deleteSavedWidget,
+    pinWidget,
   };
+}
+
+const WidgetStudioContext = createContext<UseWidgetStudioResult | null>(null);
+
+export function WidgetStudioProvider({ children }: { children: ReactNode }) {
+  const value = useWidgetStudioController();
+  return createElement(WidgetStudioContext.Provider, { value }, children);
+}
+
+export function useWidgetStudio(): UseWidgetStudioResult {
+  const value = useContext(WidgetStudioContext);
+  if (!value) {
+    throw new Error('Настройки виджетов открыты вне своего стека');
+  }
+  return value;
 }

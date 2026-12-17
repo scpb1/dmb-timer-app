@@ -84,30 +84,80 @@
         {
           "widgets": [
             {
-              "name": "TimerWidget",
-              "label": "Счётчик ДДД",
-              "description": "Таймер без ленты событий: круг, линия, рамка или сетка дней",
+              "name": "TimerCircular",
+              "label": "Круговой таймер",
+              "description": "Круговой таймер 2×2",
               "minWidth": "110dp",
               "minHeight": "110dp",
+              "maxResizeWidth": "110dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TimerFrame",
+              "label": "Рамка",
+              "description": "Рамка таймера 2×2",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "maxResizeWidth": "110dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TimerLinear",
+              "label": "Линейный таймер",
+              "description": "Линейный таймер 4×1",
+              "minWidth": "250dp",
+              "minHeight": "40dp",
+              "maxResizeWidth": "250dp",
+              "maxResizeHeight": "40dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TimerDotGrid",
+              "label": "Сетка дней",
+              "description": "Сетка дней 2×2, 4×2 или 2×4",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "maxResizeWidth": "250dp",
+              "maxResizeHeight": "250dp",
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000
             },
             {
               "name": "HolidayWidget",
-              "label": "Праздник",
-              "description": "Ближайший или закреплённый праздник",
+              "label": "Событие",
+              "description": "Событие 2×2 или 4×1",
               "minWidth": "110dp",
-              "minHeight": "110dp",
+              "minHeight": "40dp",
+              "maxResizeWidth": "250dp",
+              "maxResizeHeight": "110dp",
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000
             },
             {
               "name": "StatsWidget",
               "label": "Прошло и осталось",
-              "description": "Плашки прошедшего и оставшегося срока",
+              "description": "Два блока: прошло и осталось, 4×2 или 2×4",
               "minWidth": "110dp",
               "minHeight": "110dp",
+              "maxResizeWidth": "250dp",
+              "maxResizeHeight": "250dp",
               "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "StatsSoloWidget",
+              "label": "Один показатель",
+              "description": "Прошло или осталось, 2×2",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "maxResizeWidth": "110dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
               "updatePeriodMillis": 1800000
             }
           ]

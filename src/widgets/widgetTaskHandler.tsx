@@ -1,6 +1,5 @@
 import type { WidgetTaskHandlerProps } from 'react-native-android-widget';
 
-import { openReadOnlyDatabase } from '@/services/database';
 import { logger } from '@/utils/logger';
 import { loadHomeWidgetModels } from '@/utils/timerWidget';
 import { nativeThemeColors } from '@/utils/widgetStudio';
@@ -16,8 +15,7 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
     case 'WIDGET_UPDATE':
     case 'WIDGET_RESIZED': {
       try {
-        await openReadOnlyDatabase();
-        const models = await loadHomeWidgetModels();
+        const models = await loadHomeWidgetModels({ readOnly: true });
         const name = props.widgetInfo.widgetName;
         if (name === 'HolidayWidget') {
           props.renderWidget(<HolidayWidget {...models.holiday} />);
@@ -27,7 +25,12 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
           props.renderWidget(<StatsWidget {...models.stats} />);
           break;
         }
-        props.renderWidget(<TimerWidget {...models.timer} />);
+        if (name === 'StatsSoloWidget') {
+          props.renderWidget(<StatsWidget {...models.statsSolo} />);
+          break;
+        }
+        const timer = models.timers[name] ?? models.timers.TimerCircular;
+        props.renderWidget(<TimerWidget {...timer} />);
       } catch (error) {
         logger.error('Не удалось обновить виджет', error);
         props.renderWidget(

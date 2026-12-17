@@ -3,6 +3,7 @@ import { FlexWidget, SvgWidget, TextWidget } from 'react-native-android-widget';
 import { typography } from '@/theme/typography';
 import type { WidgetTimerKind } from '@/types/widgets';
 import type { NativeWidgetColors } from '@/utils/widgetStudio';
+import { WidgetFace } from '@/widgets/WidgetFace';
 
 export interface NativeTimerWidgetProps {
   kind: WidgetTimerKind;
@@ -17,9 +18,20 @@ export interface NativeTimerWidgetProps {
   overlayFill: NativeWidgetColors['overlayFill'];
   overlayBorder: NativeWidgetColors['overlayBorder'];
   overlayMuted: NativeWidgetColors['overlayMuted'];
+  backgroundImageUri?: string | null;
+  backgroundDim?: number;
 }
 
-export function TimerWidget({
+export function TimerWidget(props: NativeTimerWidgetProps) {
+  const background = props.backgroundImageUri ? 'rgba(0, 0, 0, 0)' : props.background;
+  return (
+    <WidgetFace imageUri={props.backgroundImageUri} dim={props.backgroundDim}>
+      <TimerWidgetBody {...props} background={background} />
+    </WidgetFace>
+  );
+}
+
+function TimerWidgetBody({
   kind,
   primary,
   label,
@@ -57,25 +69,25 @@ export function TimerWidget({
           width: 'match_parent',
           backgroundColor: background,
           flexDirection: 'column',
-          justifyContent: 'center',
           alignItems: 'center',
-          padding: 16,
+          padding: 12,
         }}
       >
+        <FlexWidget style={{ flex: 1 }} />
         {graphicSvg ? (
-          <SvgWidget svg={graphicSvg} style={{ width: 280, height: 24 }} />
+          <SvgWidget svg={graphicSvg} style={{ width: 'match_parent', height: 28 }} />
         ) : null}
         <FlexWidget
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            marginTop: 12,
+            marginTop: 6,
           }}
         >
           <TextWidget
             text={primary}
             style={{
-              fontSize: 28,
+              fontSize: 22,
               color: text,
               fontFamily: typography.fontFamily.display,
             }}
@@ -84,14 +96,15 @@ export function TimerWidget({
             <TextWidget
               text={label}
               style={{
-                fontSize: 16,
+                fontSize: 13,
                 color: muted,
                 fontFamily: typography.fontFamily.sans,
-                marginLeft: 6,
+                marginLeft: 5,
               }}
             />
           ) : null}
         </FlexWidget>
+        <FlexWidget style={{ flex: 1 }} />
       </FlexWidget>
     );
   }
@@ -104,31 +117,22 @@ export function TimerWidget({
           width: 'match_parent',
           backgroundColor: background,
           flexDirection: 'column',
-          justifyContent: 'center',
+          justifyContent: 'space-between',
           alignItems: 'center',
           padding: 12,
         }}
       >
-        <TextWidget
-          text={primary}
-          style={{
-            fontSize: 28,
-            color: text,
-            fontFamily: typography.fontFamily.display,
-          }}
-        />
-        <TextWidget
-          text={label}
-          style={{
-            fontSize: 13,
-            color: muted,
-            fontFamily: typography.fontFamily.sans,
-            marginTop: 2,
-            marginBottom: 8,
-          }}
-        />
         {graphicSvg ? (
-          <SvgWidget svg={graphicSvg} style={{ width: 180, height: 90 }} />
+          <FlexWidget
+            style={{
+              width: 'match_parent',
+              flex: 1,
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+          >
+            <SvgWidget svg={graphicSvg} style={{ width: 'match_parent', height: 'wrap_content' }} />
+          </FlexWidget>
         ) : null}
       </FlexWidget>
     );
@@ -148,7 +152,7 @@ export function TimerWidget({
           height: 'match_parent',
           width: 'match_parent',
           borderColor: overlayBorder,
-          borderWidth: 1.5,
+          borderWidth: 1,
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',

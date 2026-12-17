@@ -25,7 +25,7 @@ import {
 import { DEFAULT_EVENT_ICON, normalizeStoredIconName } from '@/utils/eventGlyphs';
 import { eventHighlightMode } from '@/utils/cardHighlight';
 import { isServiceBoundaryEvent } from '@/utils/serviceBoundaryEvents';
-import { normalizeHex } from '@/utils/color';
+import { storedIconColor } from '@/utils/storedIconColor';
 import { logger } from '@/utils/logger';
 import { rescheduleAppNotifications } from '@/services/holidayNotifications';
 import { loadTimerRecords } from '@/utils/timerRecords';
@@ -50,13 +50,6 @@ interface EventFormData {
   boundaryIconThemeDefault?: boolean;
 }
 
-function storedIconColor(value: string | undefined): string | undefined {
-  if (!value?.trim()) {
-    return undefined;
-  }
-  return normalizeHex(value.trim()) ?? undefined;
-}
-
 interface UseEventsResult {
   isLoading: boolean;
   events: DisplayEvent[];
@@ -66,6 +59,11 @@ interface UseEventsResult {
   deleteEvent: (event: DisplayEvent) => Promise<void>;
   undoDelete: () => Promise<void>;
   reload: () => Promise<void>;
+}
+
+function isWholeDayCount(raw: string): boolean {
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) && parsed >= 0 && Number.isInteger(parsed);
 }
 
 function validateForm(form: EventFormData): string | null {
@@ -80,18 +78,19 @@ function validateForm(form: EventFormData): string | null {
   }
 
   if (form.dateFormat === 'ddd') {
-    const parsed = Number(form.dddValue.trim());
-    if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
-      return 'Введите целое число ддд (дней до дембеля) от 0';
-    }
-  } else if (form.dateFormat === 'dpp') {
-    const parsed = Number(form.dppValue.trim());
-    if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) {
-      return 'Введите целое число дпп (дней после призыва) от 0';
-    }
-  } else if (form.dateFormat === 'percent') {
+    return isWholeDayCount(form.dddValue)
+      ? null
+      : 'Введите целое число ддд (дней до дембеля) от 0';
+  }
+  if (form.dateFormat === 'dpp') {
+    return isWholeDayCount(form.dppValue)
+      ? null
+      : 'Введите целое число дпп (дней после призыва) от 0';
+  }
+  if (form.dateFormat === 'percent') {
     return eventPercentValidationError(form.percentValue);
-  } else if (!form.dateValue) {
+  }
+  if (!form.dateValue) {
     return 'Выберите дату';
   }
 
