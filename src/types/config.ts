@@ -41,6 +41,8 @@ export const CONFIG_KEYS = {
   COLOR_THEME_ID: 'color_theme_id',
   /** 'true' | 'false' — локальные пуши о праздниках и событиях */
   NOTIFICATIONS_ENABLED: 'notifications_enabled',
+  /** Сколько медалей срока уже показали. Первый запуск молчит. */
+  MEDALS_SEEN_COUNT: 'medals_seen_count',
 } as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[keyof typeof CONFIG_KEYS];

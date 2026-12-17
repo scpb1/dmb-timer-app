@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FEATURES } from '@/constants';
+import { bindRitualTabNavigation } from '@/navigation/ritualTabBridge';
 import { useAppTheme, useColorTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import type { MainTabParamList } from '@/types/navigation';
@@ -25,9 +26,22 @@ const TAB_CONFIG: Record<TabName, { icon: keyof typeof Feather.glyphMap; label: 
   Widgets: { icon: 'smartphone', label: 'Виджеты' },
   Parcels: { icon: 'package', label: 'Посылки' },
   Support: { icon: 'heart', label: 'Опора' },
+  Centimeter: { icon: 'scissors', label: 'Сантиметр' },
+  Pack: { icon: 'layers', label: 'Пачка' },
+  Medals: { icon: 'award', label: 'Медали' },
 };
 
-const MORE_ROUTES = new Set<TabName>(['Diary', 'Trackers', 'Widgets', 'Shop', 'Parcels', 'Support']);
+const MORE_ROUTES = new Set<TabName>([
+  'Diary',
+  'Trackers',
+  'Widgets',
+  'Shop',
+  'Parcels',
+  'Support',
+  'Centimeter',
+  'Pack',
+  'Medals',
+]);
 
 const MORE_ITEMS: { name: TabName; title: string; hint: string }[] = [
   {
@@ -54,6 +68,21 @@ const MORE_ITEMS: { name: TabName; title: string; hint: string }[] = [
     name: 'Support',
     title: 'Опора',
     hint: 'Когда тяжело и неясно, что делать',
+  },
+  {
+    name: 'Centimeter',
+    title: 'Сантиметр',
+    hint: 'Последние сто дней лентой',
+  },
+  {
+    name: 'Pack',
+    title: 'Пачка',
+    hint: 'Тридцать листков до дома',
+  },
+  {
+    name: 'Medals',
+    title: 'Медали',
+    hint: 'Отметки срока, которые приходят сами',
   },
 ];
 
@@ -83,6 +112,12 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
 
   useEffect(() => subscribeTimerPhotoBackground(setHasPhotoBackground), []);
+  useEffect(() => {
+    bindRitualTabNavigation((name) => {
+      navigation.navigate(name);
+    });
+    return () => bindRitualTabNavigation(null);
+  }, [navigation]);
 
   if (HIDDEN_TAB_ROUTES.has(nestedName)) {
     return null;
@@ -178,7 +213,7 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
           accessibilityRole="button"
           accessibilityState={{ selected: moreActive, expanded: moreOpen }}
           accessibilityLabel="Ещё"
-          accessibilityHint="Посылки, виджеты, трекеры, дневник и опора"
+          accessibilityHint="Посылки, виджеты, дневник, опора, сантиметр, пачка и медали"
         >
           <Feather name="menu" size={22} color={iconFor(moreActive, false)} />
           <View style={[styles.indicator, { backgroundColor: indicatorFor(moreActive, false) }]} />
@@ -198,34 +233,36 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
               },
             ]}
           >
-            {MORE_ITEMS.filter((item) => FEATURES.showTrackersTab || item.name !== 'Trackers').map((item, index, visibleItems) => (
-              <Pressable
-                key={item.name}
-                style={[
-                  styles.sheetRow,
-                  index < visibleItems.length - 1 && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: theme.overlay.border,
-                  },
-                ]}
-                onPress={() => {
-                  setMoreOpen(false);
-                  goToTab(item.name);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={item.title}
-              >
-                <Feather name={TAB_CONFIG[item.name].icon} size={20} color={theme.text.primary} />
-                <View style={styles.sheetRowText}>
-                  <Text style={[styles.sheetRowTitle, { color: theme.text.primary }]}>
-                    {item.title}
-                  </Text>
-                  <Text style={[styles.sheetRowHint, { color: theme.text.secondary }]}>
-                    {item.hint}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
+            <ScrollView bounces={false} style={styles.sheetScroll}>
+              {MORE_ITEMS.filter((item) => FEATURES.showTrackersTab || item.name !== 'Trackers').map((item, index, visibleItems) => (
+                <Pressable
+                  key={item.name}
+                  style={[
+                    styles.sheetRow,
+                    index < visibleItems.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.overlay.border,
+                    },
+                  ]}
+                  onPress={() => {
+                    setMoreOpen(false);
+                    goToTab(item.name);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.title}
+                >
+                  <Feather name={TAB_CONFIG[item.name].icon} size={20} color={theme.text.primary} />
+                  <View style={styles.sheetRowText}>
+                    <Text style={[styles.sheetRowTitle, { color: theme.text.primary }]}>
+                      {item.title}
+                    </Text>
+                    <Text style={[styles.sheetRowHint, { color: theme.text.secondary }]}>
+                      {item.hint}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -277,6 +314,10 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     borderWidth: 1,
     overflow: 'hidden',
+    maxHeight: '70%',
+  },
+  sheetScroll: {
+    flexGrow: 0,
   },
   sheetRow: {
     flexDirection: 'row',

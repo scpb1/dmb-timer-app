@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { Pressable, ScrollView, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import type { ContextMenuPress } from '@/components/common/ContextMenu';
@@ -27,6 +27,7 @@ type StageStyles = {
   summaryButtonPhoto: StyleProp<ViewStyle>;
   summaryButtonText: StyleProp<TextStyle>;
   summaryButtonPhotoText: StyleProp<TextStyle>;
+  serviceActions: StyleProp<ViewStyle>;
 };
 
 type FrameDisplay = { primaryValue: string; unitLabel: string; allowCenterToggle: boolean };
@@ -57,6 +58,7 @@ export function HomeTimerStage({
   isSharingArmyChecklist,
   foregroundColor,
   belowTimer,
+  serviceSlot,
   showServiceSummaryButton,
   onCenterDisplayChange,
   onDownloadArmyChecklist,
@@ -90,6 +92,7 @@ export function HomeTimerStage({
   isSharingArmyChecklist: boolean;
   foregroundColor: string;
   belowTimer: ReactNode;
+  serviceSlot: ReactNode;
   showServiceSummaryButton: boolean;
   onCenterDisplayChange: ComponentProps<typeof SegmentedCircularProgress>['onCenterDisplayChange'];
   onDownloadArmyChecklist: () => void;
@@ -210,24 +213,29 @@ export function HomeTimerStage({
 
       {belowTimer}
 
-      {showServiceSummaryButton ? (
-        <Pressable
-          style={[styles.summaryButton, hasPhotoBackground && styles.summaryButtonPhoto]}
-          onPress={onOpenSummary}
-          accessibilityRole="button"
-          accessibilityLabel="Итоги службы"
-        >
-          <MaterialCommunityIcons name="chart-box-outline" size={22} color={foregroundColor} />
-          <Text
-            style={[
-              styles.summaryButtonText,
-              { color: theme.text.primary },
-              hasPhotoBackground && styles.summaryButtonPhotoText,
-            ]}
-          >
-            Итоги
-          </Text>
-        </Pressable>
+      {serviceSlot || showServiceSummaryButton ? (
+        <View style={styles.serviceActions}>
+          {serviceSlot}
+          {showServiceSummaryButton ? (
+            <Pressable
+              style={[styles.summaryButton, hasPhotoBackground && styles.summaryButtonPhoto]}
+              onPress={onOpenSummary}
+              accessibilityRole="button"
+              accessibilityLabel="Итоги службы"
+            >
+              <MaterialCommunityIcons name="chart-box-outline" size={22} color={foregroundColor} />
+              <Text
+                style={[
+                  styles.summaryButtonText,
+                  { color: theme.text.primary },
+                  hasPhotoBackground && styles.summaryButtonPhotoText,
+                ]}
+              >
+                Итоги
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
     </ScrollView>
   );

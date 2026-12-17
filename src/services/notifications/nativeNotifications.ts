@@ -9,6 +9,7 @@ export const NOTIFICATION_CHANNELS = {
   holidays: { id: 'holidays', name: 'События и праздники' },
   letters: { id: 'letters', name: 'Письма' },
   parcels: { id: 'parcels', name: 'Посылки и передачки' },
+  medals: { id: 'medals', name: 'Медали срока' },
 } as const;
 
 export type NotificationChannelKey = keyof typeof NOTIFICATION_CHANNELS;

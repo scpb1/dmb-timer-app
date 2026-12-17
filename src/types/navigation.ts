@@ -21,6 +21,9 @@ export type MainTabParamList = {
   Widgets: undefined;
   Parcels: undefined;
   Support: undefined;
+  Centimeter: undefined;
+  Pack: undefined;
+  Medals: undefined;
 };
 
 export type WidgetsStackParamList = {

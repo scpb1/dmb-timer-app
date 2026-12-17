@@ -10,8 +10,13 @@ import { PlaceholderScreen } from '@/screens/common/PlaceholderScreen';
 import { TrackersScreen } from '@/screens/trackers/TrackersScreen';
 import { EventsScreen } from '@/screens/events/EventsScreen';
 import { WidgetsStackNavigator } from './WidgetsStackNavigator';
+import { MedalCelebration } from '@/components/rituals/MedalCelebration';
 import { ParcelsScreen } from '@/screens/parcels/ParcelsScreen';
+import { CentimeterScreen } from '@/screens/rituals/CentimeterScreen';
+import { MedalsScreen } from '@/screens/rituals/MedalsScreen';
+import { PackScreen } from '@/screens/rituals/PackScreen';
 import { SupportScreen } from '@/screens/support/SupportScreen';
+import { openRitualTab } from '@/navigation/ritualTabBridge';
 import { DiaryStackNavigator } from './DiaryStackNavigator';
 import { HomeStackNavigator } from './HomeStackNavigator';
 import { CustomTabBar } from './CustomTabBar';
@@ -120,7 +125,29 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
             )}
           </Tab.Screen>
         ) : null}
+        <Tab.Screen name="Centimeter">
+          {() => (
+            <TabErrorBoundary>
+              <CentimeterScreen />
+            </TabErrorBoundary>
+          )}
+        </Tab.Screen>
+        <Tab.Screen name="Pack">
+          {() => (
+            <TabErrorBoundary>
+              <PackScreen />
+            </TabErrorBoundary>
+          )}
+        </Tab.Screen>
+        <Tab.Screen name="Medals">
+          {() => (
+            <TabErrorBoundary>
+              <MedalsScreen />
+            </TabErrorBoundary>
+          )}
+        </Tab.Screen>
       </Tab.Navigator>
+      <MedalCelebration onOpenMedals={() => openRitualTab('Medals')} />
     </View>
   );
 }

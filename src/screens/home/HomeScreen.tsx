@@ -5,6 +5,7 @@ import {
   Dimensions,
   Pressable,
   StyleSheet,
+  Text,
   View,
   type GestureResponderEvent,
 } from 'react-native';
@@ -54,6 +55,8 @@ import {
   resolveHomeContextMenuSelection,
   type TimerContextMenuKind,
 } from '@/screens/home/homeContextMenu';
+import { ServiceFiguresSheet } from '@/components/rituals/ServiceFiguresSheet';
+import { openRitualTab } from '@/navigation/ritualTabBridge';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import { getBackgroundScrimColor } from '@/utils/timerBackground';
@@ -115,6 +118,7 @@ export function HomeScreen({ navigation }: Props) {
   const [showStats, setShowStats] = useState(true);
   const [timerModalVisible, setTimerModalVisible] = useState(false);
   const [summaryVisible, setSummaryVisible] = useState(false);
+  const [serviceSheetVisible, setServiceSheetVisible] = useState(false);
   const [letterBookVisible, setLetterBookVisible] = useState(false);
   const [editingTimer, setEditingTimer] = useState<CustomTimerRecord | null>(null);
   const [isSharing, setIsSharing] = useState(false);
@@ -528,6 +532,27 @@ export function HomeScreen({ navigation }: Props) {
           isSharingArmyChecklist={isSharingArmyChecklist}
           foregroundColor={foregroundColor}
           belowTimer={upcomingAndStatCards}
+          serviceSlot={
+            enlistmentDate && demobilizationDate ? (
+              <Pressable
+                style={[styles.summaryButton, hasPhotoBackground && styles.summaryButtonPhoto]}
+                onPress={() => setServiceSheetVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Служба: сегодня и цифры"
+              >
+                <MaterialCommunityIcons name="book-open-variant" size={22} color={foregroundColor} />
+                <Text
+                  style={[
+                    styles.summaryButtonText,
+                    { color: theme.text.primary },
+                    hasPhotoBackground && styles.summaryButtonPhotoText,
+                  ]}
+                >
+                  Служба
+                </Text>
+              </Pressable>
+            ) : null
+          }
           showServiceSummaryButton={showServiceSummaryButton}
           onCenterDisplayChange={(nextDisplay) => updateSettings({ centerDisplay: nextDisplay })}
           onDownloadArmyChecklist={handleDownloadArmyChecklist}
@@ -594,6 +619,26 @@ export function HomeScreen({ navigation }: Props) {
         timelineDefaultListEventIds={timerUpcoming.defaultListEventIds}
         timelineUpcoming={timerUpcoming.item}
       />
+      {enlistmentDate && demobilizationDate ? (
+        <ServiceFiguresSheet
+          visible={serviceSheetVisible}
+          enlistment={enlistmentDate}
+          demobilization={demobilizationDate}
+          onClose={() => setServiceSheetVisible(false)}
+          onOpenCentimeter={() => {
+            setServiceSheetVisible(false);
+            openRitualTab('Centimeter');
+          }}
+          onOpenPack={() => {
+            setServiceSheetVisible(false);
+            openRitualTab('Pack');
+          }}
+          onOpenMedals={() => {
+            setServiceSheetVisible(false);
+            openRitualTab('Medals');
+          }}
+        />
+      ) : null}
       {contextMenu && contextMenuModel ? (
         <ContextMenu
           key={contextMenu.kind}
@@ -712,6 +757,10 @@ const styles = StyleSheet.create({
   summaryButtonText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 18,
+  },
+  serviceActions: {
+    alignSelf: 'stretch',
+    gap: 12,
   },
   summaryButtonPhotoText: {
     color: '#F2F0EC',

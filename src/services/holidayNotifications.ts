@@ -16,6 +16,8 @@ import {
 } from '@/utils/timerNotifications';
 import { isTimerNotificationEnabled, loadTimerRecords } from '@/utils/timerRecords';
 import { rescheduleParcelNotifications } from '@/utils/parcelNotifications';
+import { medalNotificationRequests, MEDAL_NOTIFICATION_PREFIX } from '@/utils/medalNotifications';
+import { parseStoredDate } from '@/utils/storedDate';
 import { logger } from '@/utils/logger';
 import {
   ensureAndroidChannel,
@@ -62,13 +64,15 @@ const LETTER_REMINDERS = [
 async function ensureChannels(): Promise<void> {
   await ensureAndroidChannel('holidays');
   await ensureAndroidChannel('letters');
+  await ensureAndroidChannel('medals');
 }
 
 function isAppNotificationId(identifier: string): boolean {
   return (
     identifier.startsWith(HOLIDAY_NOTIFICATION_ID_PREFIX) ||
     identifier.startsWith(EVENT_NOTIFICATION_ID_PREFIX) ||
-    identifier.startsWith(LETTER_ID_PREFIX)
+    identifier.startsWith(LETTER_ID_PREFIX) ||
+    identifier.startsWith(MEDAL_NOTIFICATION_PREFIX)
   );
 }
 
@@ -231,6 +235,22 @@ async function runRescheduleAppNotifications(token: number): Promise<void> {
         occurrenceRequests.map((request) => api.scheduleNotificationAsync(request)),
       ),
     );
+
+    const [enlistmentRaw, demobilizationRaw] = await Promise.all([
+      getConfig(CONFIG_KEYS.ENLISTMENT_DATE),
+      getConfig(CONFIG_KEYS.DEMOBILIZATION_DATE),
+    ]);
+    const enlistment = parseStoredDate(enlistmentRaw);
+    const demobilization = parseStoredDate(demobilizationRaw);
+    if (enlistment && demobilization && !stale()) {
+      const medalRequests = medalNotificationRequests(enlistment, demobilization, now);
+      warnRejectedSchedules(
+        'Медали',
+        await Promise.allSettled(
+          medalRequests.map((request) => api.scheduleNotificationAsync(request)),
+        ),
+      );
+    }
 
     if (FEATURES.letterNotifications) {
       const letterMarks = await getDiaryCalendarMarks().catch(() => ({
