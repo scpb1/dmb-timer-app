@@ -9,7 +9,9 @@
 <body>
   <a class="back" href="index.html">← Все макеты</a>
   <h1>опрос</h1>
-  <p class="lead">Без «а / б» на картинке: рубрика сверху, по центру <strong>опрос</strong>, снизу один призыв. Варианты в посте — в тексте.</p>
+  <p class="lead">
+    Без «а / б» на картинке: рубрика сверху, <strong>опрос</strong>, один призыв. Блоки S1–S5 — декоративная «статистика» без цифр.
+  </p>
 
   <div class="grid">
     <article class="card">
@@ -102,6 +104,128 @@
             <span class="cover__line cover__title">опрос</span>
             <span class="cover__bar cover__bar--title" aria-hidden="true"></span>
             <span class="cover__line cover__sub">выбери в тексте поста</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>S1 · столбики</h2>
+      <p class="hint">Вертикальные бары — намёк на голоса.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--poll-stat" data-export="poll-s1">
+          <span class="cover__kicker">функционал</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title">опрос</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <div class="poll-viz poll-viz--cols" aria-hidden="true">
+              <span class="col" style="height: 42%"></span>
+              <span class="col is-hot" style="height: 88%"></span>
+              <span class="col" style="height: 58%"></span>
+              <span class="col" style="height: 72%"></span>
+              <span class="col" style="height: 36%"></span>
+              <span class="col" style="height: 64%"></span>
+            </div>
+            <span class="cover__line cover__sub">каждый голос важен</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>S2 · полоски</h2>
+      <p class="hint">Горизонтальные доли — без подписей.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--poll-stat" data-export="poll-s2">
+          <span class="cover__kicker">разработка</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title">опрос</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <div class="poll-viz poll-viz--rows" aria-hidden="true">
+              <div class="row"><i style="width: 76%"></i></div>
+              <div class="row"><i class="is-hot" style="width: 52%"></i></div>
+              <div class="row"><i style="width: 91%"></i></div>
+              <div class="row"><i style="width: 38%"></i></div>
+            </div>
+            <span class="cover__line cover__sub">помоги решить</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>S3 · кольцо</h2>
+      <p class="hint">Пончик — три сегмента, красный лидер.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--poll-stat" data-export="poll-s3">
+          <span class="cover__kicker">итоги</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title">опрос</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <svg class="poll-viz poll-viz--donut" viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="track" cx="60" cy="60" r="46" />
+              <circle class="slice slice--light" cx="60" cy="60" r="46"
+                stroke-dasharray="72 217" stroke-dashoffset="0"
+                transform="rotate(-90 60 60)" />
+              <circle class="slice slice--hot" cx="60" cy="60" r="46"
+                stroke-dasharray="110 179" stroke-dashoffset="-72"
+                transform="rotate(-90 60 60)" />
+              <circle class="slice slice--mid" cx="60" cy="60" r="46"
+                stroke-dasharray="107 182" stroke-dashoffset="-182"
+                transform="rotate(-90 60 60)" />
+            </svg>
+            <span class="cover__line cover__sub">смотри в посте</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>S4 · линия</h2>
+      <p class="hint">Рост интереса — чисто настроение.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--poll-stat" data-export="poll-s4">
+          <span class="cover__kicker">функционал</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title">опрос</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <svg class="poll-viz poll-viz--line" viewBox="0 0 320 80" aria-hidden="true">
+              <line class="grid-y" x1="0" y1="68" x2="320" y2="68" />
+              <line class="grid-y" x1="0" y1="44" x2="320" y2="44" />
+              <line class="grid-y" x1="0" y1="20" x2="320" y2="20" />
+              <polyline class="spark-shadow" points="8,58 64,52 120,48 176,36 232,28 288,18" />
+              <polyline class="spark" points="8,56 64,50 120,44 176,32 232,22 288,14" />
+            </svg>
+            <span class="cover__line cover__sub">ответь в комментарии</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>S5 · сегменты + точки</h2>
+      <p class="hint">Одна полоса 100% и сетка «голосов».</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--poll-stat" data-export="poll-s5">
+          <span class="cover__kicker">голосование</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title">опрос</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <div class="poll-viz poll-viz--strip" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+            <div class="poll-viz poll-viz--dots" aria-hidden="true">
+              <span class="on"></span><span class="on"></span><span class="on"></span><span class="dim"></span><span></span>
+              <span class="on"></span><span></span><span class="on"></span><span></span><span class="dim"></span>
+              <span></span><span class="on"></span><span class="on"></span><span></span><span></span>
+              <span class="dim"></span><span></span><span class="on"></span><span></span><span class="on"></span>
+            </div>
+            <span class="cover__line cover__sub">что лучше для тебя</span>
           </div>
           <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
         </div>

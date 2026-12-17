@@ -303,6 +303,58 @@ async function chipRow(texts, topY, hotIndex = null) {
 
 const FEEDBACK_CHIP_WORDS = ["зашло", "бесит", "баг", "идея"];
 
+/** Опрос S1 · декоративные столбики (как poll.html). */
+function pollColumnChart({ baseY, maxH, percents, hotIndex = 1 }) {
+  const colW = 16;
+  const gap = 14;
+  const totalW = percents.length * colW + (percents.length - 1) * gap;
+  const left = (W - totalW) / 2;
+  let x = left;
+  const parts = [
+    `<line x1="${(left - 24).toFixed(1)}" y1="${baseY}" x2="${(left + totalW + 24).toFixed(1)}" y2="${baseY}" stroke="rgba(62,54,48,0.12)" stroke-width="2"/>`,
+  ];
+  percents.forEach((pct, i) => {
+    const h = Math.round(maxH * pct);
+    const y = baseY - h;
+    const fill = i === hotIndex ? RED : "rgba(62, 54, 48, 0.14)";
+    parts.push(`<rect x="${x.toFixed(1)}" y="${y}" width="${colW}" height="${h}" rx="5" fill="${fill}"/>`);
+    x += colW + gap;
+  });
+  return parts.join("\n  ");
+}
+
+async function layoutPollS1() {
+  const kicker = "функционал";
+  const title = "опрос";
+  const titleSize = 175;
+  const subtitle = "каждый голос важен";
+  const subSize = 42;
+  const kickerY = Math.round(H * 0.08 + 32);
+  const titleY = 385;
+  const titleW = await textWidth(title, titleSize);
+  const barY = titleY + Math.round(titleSize * 0.34);
+  const barH = 14;
+  const barW = Math.round(Math.min(200, Math.max(112, titleW * 0.34)));
+  const chartBase = 655;
+  const chartMax = 132;
+  const subY = chartBase + 62;
+
+  const parts = [
+    textNode({ text: kicker, x: W / 2, y: kickerY, size: 38, fill: MUTED, track: KICKER_TRACK }),
+    textNode({ text: title, x: W / 2, y: titleY, size: titleSize }),
+    barNode({ cx: W / 2, y: barY, w: barW, h: barH }),
+    pollColumnChart({
+      baseY: chartBase,
+      maxH: chartMax,
+      percents: [0.42, 0.88, 0.58, 0.72, 0.36, 0.64],
+      hotIndex: 1,
+    }),
+    textNode({ text: subtitle, x: W / 2, y: subY, size: subSize }),
+    wordmarkCorner(),
+  ];
+  return parts.join("\n  ");
+}
+
 async function layoutFeedbackChips(hotIndex = null) {
   const kicker = "обратная связь";
   const title = "твой отзыв";
@@ -520,6 +572,7 @@ const COVERS = [
         barMin: 112,
       }),
   },
+  { file: "poll-s1.png", body: () => layoutPollS1() },
 ];
 
 async function main() {

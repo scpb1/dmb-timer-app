@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ТГК — я вернулась</title>
+  <link rel="stylesheet" href="shared.css" />
+  <style>
+    .cover--comeback-a .cover__stack .cover__title + .cover__title {
+      margin-top: 0.15cqi;
+    }
+    .cover--comeback-b .cover__title--fit {
+      font-size: clamp(1.5rem, 6.2cqi, 3.4rem);
+    }
+  </style>
+</head>
+<body>
+  <a class="back" href="index.html">← Все макеты</a>
+  <h1>я вернулась</h1>
+  <p class="lead">Пост «вернулась в канал / снова веду». Одна короткая строка снизу, без переносов.</p>
+
+  <div class="grid">
+    <article class="card">
+      <h2>A · две строки</h2>
+      <p class="hint">Как релиз: крупно, двумя строками.</p>
+      <div class="cover-slot">
+        <div class="cover cover--a cover--b cover--comeback-a" data-export="comeback-a">
+          <span class="cover__kicker">снова здесь</span>
+          <div class="cover__inner cover__stack">
+            <span class="cover__line cover__title">я</span>
+            <span class="cover__line cover__title">вернулась</span>
+            <span class="cover__bar cover__bar--title" aria-hidden="true"></span>
+            <span class="cover__line cover__sub">давно не писала</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>B · одна строка</h2>
+      <p class="hint">Весь заголовок в одну линию.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b cover--comeback-b" data-export="comeback-b">
+          <span class="cover__kicker">канал</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title cover__title--fit">я вернулась</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <span class="cover__line cover__sub">будем нагонять упущенное</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
+      <h2>C · коротко</h2>
+      <p class="hint">Минимум текста.</p>
+      <div class="cover-slot">
+        <div class="cover cover--b" data-export="comeback-c">
+          <span class="cover__kicker">жди</span>
+          <div class="cover__inner">
+            <span class="cover__line cover__title cover__title--sm">я вернулась</span>
+            <span class="cover__bar cover__bar--short" aria-hidden="true"></span>
+            <span class="cover__line cover__sub">дальше по плану</span>
+          </div>
+          <div class="cover__mark cover__mark--icon" data-wordmark aria-hidden="true"></div>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <script src="wordmark.js"></script>
+  <script>
+    mountAllWordmarks();
+  </script>
+</body>
+</html>
