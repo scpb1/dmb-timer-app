@@ -3,7 +3,7 @@ import { format, startOfDay } from 'date-fns';
 import { coupleHtml, escapeHtml } from './mention';
 import { calculateServiceProgress, fromIsoDay } from './progress';
 import type { UserRecord } from './store';
-import { TELEGRAM_MESSAGE_LIMIT } from './digest';
+import { TELEGRAM_MESSAGE_LIMIT } from './limits';
 import { moscowCalendarToday } from './time';
 
 function packRoster(parts: string[]): string[] {
@@ -116,6 +116,9 @@ function collectEntries(users: UserRecord[]): RosterEntry[] {
     }
     const enlistment = fromIsoDay(user.enlistmentDate);
     const demobilization = fromIsoDay(user.demobilizationDate);
+    if (!enlistment || !demobilization) {
+      continue;
+    }
     entries.push({
       user,
       enlistment,

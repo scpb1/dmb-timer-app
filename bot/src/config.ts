@@ -21,15 +21,35 @@ function normalizeUsername(value: string): string {
   return value.replace(/^@/, '').toLowerCase();
 }
 
-/** Временно false — подписка не проверяется, включи true перед продом */
-export const subscriptionRequired = false;
+function envFlag(name: string, fallback: boolean): boolean {
+  const raw = optional(name)?.toLowerCase();
+  if (!raw) {
+    return fallback;
+  }
+  if (raw === '1' || raw === 'true' || raw === 'yes' || raw === 'on') {
+    return true;
+  }
+  if (raw === '0' || raw === 'false' || raw === 'no' || raw === 'off') {
+    return false;
+  }
+  throw new Error(`${name} должен быть true или false`);
+}
+
+const adminChatRaw = optional('ADMIN_CHAT_ID');
+const adminChatId = adminChatRaw ? Number(adminChatRaw) : undefined;
+
+/**
+ * Подписка на канал. Если переменная не задана, на сервере с NODE_ENV=production она требуется.
+ * Локальный запуск без этой переменной подписку не проверяет.
+ */
+export const subscriptionRequired = envFlag('SUBSCRIPTION_REQUIRED', process.env.NODE_ENV === 'production');
 
 export const config = {
   botToken: required('BOT_TOKEN'),
   channelUsername: normalizeUsername(optional('CHANNEL_USERNAME') ?? 'girly_ddd'),
-  adminUsername: normalizeUsername(optional('ADMIN_USERNAME') ?? 'imklvcva'),
-  adminChatId: optional('ADMIN_CHAT_ID') ? Number(optional('ADMIN_CHAT_ID')) : undefined,
+  adminChatId,
   timezone: optional('TZ') ?? 'Europe/Moscow',
+  /** Путь только для одноразового скрипта import-json. Сам бот store.json не читает. */
   dataFile: path.resolve(__dirname, '..', 'data', 'store.json'),
   databaseUrl: required('DATABASE_URL'),
   subscriptionRequired,

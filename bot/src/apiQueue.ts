@@ -1,28 +1,27 @@
 import { GrammyError } from 'grammy';
-import type { Api, Other } from 'grammy/out/core/api';
-import type { RawApi } from 'grammy/out/core/client';
+import type { Api } from 'grammy';
 
-const GAP_MS = 40;
+import { sleep } from './sleep';
+
+/** Не чаще двадцати фоновых проверок в минуту. Пачка getChatMember ловит 429 на весь токен, и тогда молчит даже «ддд». */
+const GAP_MS = 3_000;
 
 let tail: Promise<unknown> = Promise.resolve();
 let lastAt = 0;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function retryAfterSec(error: unknown): number | null {
+export function retryAfterSec(error: unknown): number | null {
   if (!(error instanceof GrammyError) || error.error_code !== 429) {
     return null;
   }
-  const params = error.parameters as { retry_after?: number } | undefined;
-  const value = params?.retry_after;
+  const value = error.parameters.retry_after;
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-export function enqueueApi<T>(run: () => Promise<T>): Promise<T> {
+/**
+ * Только сверка состава и «бот ещё в чате».
+ * Ответы людям сюда не ставятся: пауза retry_after останавливает эту очередь, а не приём сообщений.
+ */
+export function paced<T>(run: () => Promise<T>): Promise<T> {
   const job = tail.then(async () => {
     const wait = Math.max(0, lastAt + GAP_MS - Date.now());
     if (wait > 0) {
@@ -34,11 +33,13 @@ export function enqueueApi<T>(run: () => Promise<T>): Promise<T> {
         lastAt = Date.now();
         return value;
       } catch (error) {
+        lastAt = Date.now();
         const sec = retryAfterSec(error);
         if (sec === null) {
           throw error;
         }
-        await sleep(sec * 1000 + GAP_MS);
+        console.error(`Telegram ограничил фоновую проверку, пауза ${sec} с`);
+        await sleep(sec * 1000);
       }
     }
   });
@@ -49,19 +50,10 @@ export function enqueueApi<T>(run: () => Promise<T>): Promise<T> {
   return job;
 }
 
-export function queuedGetChatMember(
+export function pacedGetChatMember(
   api: Api,
   chatId: number,
   userId: number,
 ): ReturnType<Api['getChatMember']> {
-  return enqueueApi(() => api.getChatMember(chatId, userId));
-}
-
-export function queuedSendMessage(
-  api: Api,
-  chatId: number,
-  text: string,
-  other?: Other<RawApi, 'sendMessage', 'chat_id' | 'text'>,
-): ReturnType<Api['sendMessage']> {
-  return enqueueApi(() => api.sendMessage(chatId, text, other));
+  return paced(() => api.getChatMember(chatId, userId));
 }

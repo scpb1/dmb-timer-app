@@ -1,6 +1,28 @@
 import { startOfDay } from 'date-fns';
 
-const DEFAULT_TIME_ZONE = 'Europe/Moscow';
+export const MOSCOW_TIME_ZONE = 'Europe/Moscow';
+
+const DEFAULT_TIME_ZONE = MOSCOW_TIME_ZONE;
+
+export interface TimeZoneChoice {
+  id: string;
+  label: string;
+}
+
+/** Пояса России. Подпись – город-ориентир и сдвиг от Москвы. */
+export const TIME_ZONE_CHOICES: TimeZoneChoice[] = [
+  { id: 'Europe/Kaliningrad', label: 'Калининград, МСК-1' },
+  { id: 'Europe/Moscow', label: 'Москва, МСК' },
+  { id: 'Europe/Samara', label: 'Самара, МСК+1' },
+  { id: 'Asia/Yekaterinburg', label: 'Екатеринбург, МСК+2' },
+  { id: 'Asia/Omsk', label: 'Омск, МСК+3' },
+  { id: 'Asia/Krasnoyarsk', label: 'Красноярск, МСК+4' },
+  { id: 'Asia/Irkutsk', label: 'Иркутск, МСК+5' },
+  { id: 'Asia/Yakutsk', label: 'Якутск, МСК+6' },
+  { id: 'Asia/Vladivostok', label: 'Владивосток, МСК+7' },
+  { id: 'Asia/Magadan', label: 'Магадан, МСК+8' },
+  { id: 'Asia/Kamchatka', label: 'Камчатка, МСК+9' },
+];
 
 export const DIGEST_HOUR = 13;
 
@@ -65,4 +87,25 @@ export function moscowCalendarToday(now: Date = new Date(), timeZone = DEFAULT_T
 export function moscowNow(now: Date = new Date(), timeZone = DEFAULT_TIME_ZONE): Date {
   const parts = moscowParts(now, timeZone);
   return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+}
+
+export function isKnownTimeZone(value: string): boolean {
+  return TIME_ZONE_CHOICES.some((zone) => zone.id === value);
+}
+
+export function normalizeTimeZone(value: unknown): string {
+  return typeof value === 'string' && isKnownTimeZone(value) ? value : MOSCOW_TIME_ZONE;
+}
+
+export function timeZoneLabel(timeZone: string): string {
+  const known = TIME_ZONE_CHOICES.find((zone) => zone.id === normalizeTimeZone(timeZone));
+  return known?.label ?? 'Москва, МСК';
+}
+
+export function zonedNow(timeZone: string | null | undefined, now: Date = new Date()): Date {
+  return moscowNow(now, normalizeTimeZone(timeZone));
+}
+
+export function zonedToday(timeZone: string | null | undefined, now: Date = new Date()): Date {
+  return moscowCalendarToday(now, normalizeTimeZone(timeZone));
 }

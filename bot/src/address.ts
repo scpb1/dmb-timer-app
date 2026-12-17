@@ -134,8 +134,8 @@ function midSentenceWord(word: string): string {
   return trimmed;
 }
 
-function maybeEscape(word: string, text: string): string {
-  return /[&<]/.test(text) ? escapeHtml(word) : word;
+function maybeEscape(word: string, _text: string): string {
+  return escapeHtml(word);
 }
 
 function isSkippableLine(line: string): boolean {

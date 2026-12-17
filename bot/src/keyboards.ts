@@ -2,6 +2,7 @@ import { InlineKeyboard, Keyboard } from 'grammy';
 
 import { channelUrl } from './config';
 import { BTN } from './texts';
+import { TIME_ZONE_CHOICES } from './time';
 
 export function subscribeKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
@@ -19,10 +20,6 @@ export function mainKeyboard(): Keyboard {
     .text(BTN.dates)
     .resized()
     .persistent();
-}
-
-export function cancelKeyboard(): Keyboard {
-  return new Keyboard().text(BTN.cancel).resized().oneTime();
 }
 
 export function demobilizationKeyboard(): Keyboard {
@@ -59,11 +56,11 @@ type ListHourKind = 'digest_hour' | 'events_hour';
 
 const LIST_HOUR_PRESETS = [9, 10, 12, 13, 18, 20] as const;
 
-export function listHourKeyboard(kind: ListHourKind): InlineKeyboard {
+export function listHourKeyboard(kind: ListHourKind, selected?: number): InlineKeyboard {
   const keyboard = new InlineKeyboard();
   for (let index = 0; index < LIST_HOUR_PRESETS.length; index += 1) {
     const hour = LIST_HOUR_PRESETS[index];
-    const label = `${String(hour).padStart(2, '0')}:00`;
+    const label = hour === selected ? `${String(hour).padStart(2, '0')}:00 ✓` : `${String(hour).padStart(2, '0')}:00`;
     if (index > 0 && index % 3 === 0) {
       keyboard.row();
     }
@@ -102,11 +99,23 @@ export function unknownEventKeyboard(): InlineKeyboard {
   return new InlineKeyboard().text(BTN.addEvent, 'event:add').row().text(BTN.back, 'event:back');
 }
 
+export function timezoneKeyboard(selected?: string): InlineKeyboard {
+  const keyboard = new InlineKeyboard();
+  for (const zone of TIME_ZONE_CHOICES) {
+    const label = zone.id === selected ? `${zone.label} ✓` : zone.label;
+    keyboard.text(label, `tz:${zone.id}`).row();
+  }
+  keyboard.text(BTN.back, 'settings:back');
+  return keyboard;
+}
+
 export function settingsKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text(BTN.addNames, 'settings:names')
     .row()
     .text(BTN.changeDates, 'settings:dates')
+    .row()
+    .text(BTN.changeTimezone, 'settings:timezone')
     .row()
     .text(BTN.deleteAllData, 'settings:delete_data');
 }

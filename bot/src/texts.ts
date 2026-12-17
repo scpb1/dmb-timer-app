@@ -14,7 +14,8 @@ import {
   formatEventLine,
   type DisplayEvent,
 } from './events';
-import { coupleHtml, escapeHtml } from './mention';
+import { TELEGRAM_MESSAGE_LIMIT } from './limits';
+import { coupleHtml, escapeHtml, personHtml, userLinkHtml } from './mention';
 import {
   calculateServiceProgress,
   formatClockLines,
@@ -26,9 +27,16 @@ import {
   serviceTimeBreakdowns,
   type TimeBreakdown,
 } from './progress';
-import type { DigestMode, FeedbackKind, UserRecord } from './store';
-import { DIGEST_HOUR, TOMORROW_EVENING_HOUR, moscowCalendarToday, moscowNow } from './time';
-import { personHtml } from './mention';
+import type { AudienceSnapshot, DigestMode, FeedbackKind, UserRecord } from './store';
+import {
+  DIGEST_HOUR,
+  TOMORROW_EVENING_HOUR,
+  moscowCalendarToday,
+  moscowNow,
+  timeZoneLabel,
+  zonedNow,
+  zonedToday,
+} from './time';
 
 export const BTN = {
   subscribe: 'Подписаться на канал',
@@ -46,6 +54,7 @@ export const BTN = {
   deleteEvent: 'Удалить праздник',
   addNames: 'Новые имена',
   changeDates: 'Новые даты',
+  changeTimezone: 'Часовой пояс',
   deleteAllData: 'Удалить все данные',
   deleteAllDataConfirm: 'Да, удалить всё',
   back: 'Назад',
@@ -96,10 +105,6 @@ export function subscriptionOk(userName?: string): string {
   return withThanks('Супер! Есть подписка, спасибо!', userName);
 }
 
-export function subscriptionStillOk(userName?: string): string {
-  return withLead('Всё в порядке, подписка на месте 🤍', userName);
-}
-
 export function subscriptionCheckLater(userName?: string): string {
   return withLead(
     'Не могу проверить подписку. Если ты уже подписана, напиши /start чуть позже. Я ещё учусь 🤍',
@@ -130,15 +135,15 @@ export function badDate(userName?: string): string {
   return withLead('Не получилось прочитать дату. Напиши так: ДД.ММ.ГГГГ', userName);
 }
 
+export function serviceTooLong(userName?: string): string {
+  return withLead('Срок длиннее 800 дней я не беру. Напиши другую дату или выбери кнопку.', userName);
+}
+
 export function demobilizationBeforeEnlistment(userName?: string): string {
   return withLead(
     'Дата дембеля должна быть позже даты призыва. Напиши другую дату или выбери срок кнопкой.',
     userName,
   );
-}
-
-export function datesSaved(): string {
-  return 'Отлично, я записала!';
 }
 
 export function needDates(userName?: string): string {
@@ -226,18 +231,28 @@ function appendNextEventLine(lines: string[], user: UserRecord, today: Date): vo
   lines.push('', formatNextEventTeaser(next, today));
 }
 
-export function termMessage(user: UserRecord, now = moscowNow()): string {
+function termTitle(emoji: string, title: string, subjectHtml?: string): string {
+  const line = `${emoji} ${boldText(title)}`;
+  return subjectHtml ? `${line} ${subjectHtml}` : line;
+}
+
+export function termMessage(user: UserRecord, now = new Date(), subjectHtml?: string): string {
   if (!user.enlistmentDate || !user.demobilizationDate) {
     return needDates(user.userName);
   }
 
+  const clock = zonedNow(user.timeZone, now);
+  const today = zonedToday(user.timeZone, now);
   const enlistment = fromIsoDay(user.enlistmentDate);
   const demobilization = fromIsoDay(user.demobilizationDate);
-  const progress = calculateServiceProgress(enlistment, demobilization, now);
+  if (!enlistment || !demobilization) {
+    return needDates(user.userName);
+  }
+  const progress = calculateServiceProgress(enlistment, demobilization, clock);
   const { passed, remaining } = serviceTimeBreakdowns(
     enlistment,
     demobilization,
-    now,
+    clock,
     progress.phase,
   );
   const percent =
@@ -245,17 +260,17 @@ export function termMessage(user: UserRecord, now = moscowNow()): string {
   const dates = `${formatDotDate(enlistment)} – ${formatDotDate(demobilization)}`;
 
   if (progress.phase === 'before') {
-    const lines = [`💔 ${boldText('Служба скоро')}`, ''];
+    const lines = [termTitle('💔', 'Служба скоро', subjectHtml), ''];
     if (progress.daysUntilStart === 1) {
       lines.push('Завтра призыв', '');
     }
     lines.push(...timeBlock('До призыва осталось', remaining));
-    appendNextEventLine(lines, user, moscowCalendarToday(now));
+    appendNextEventLine(lines, user, today);
     return lines.join('\n');
   }
 
   if (progress.phase === 'after') {
-    const lines = [`🎖️ ${boldText('Служба завершена!')}`, '', dates, '', starsLine(percent), ''];
+    const lines = [termTitle('🎖️', 'Служба завершена!', subjectHtml), '', dates, '', starsLine(percent), ''];
     if (progress.daysAfterEnd === 0) {
       lines.push('Сегодня дембель', '');
     }
@@ -263,7 +278,7 @@ export function termMessage(user: UserRecord, now = moscowNow()): string {
     return lines.join('\n');
   }
 
-  const lines = [`🪖 ${boldText('Срок службы')}`, '', dates, '', starsLine(percent), ''];
+  const lines = [termTitle('🪖', 'Срок службы', subjectHtml), '', dates, '', starsLine(percent), ''];
 
   if (progress.daysPassed === 0) {
     lines.push('Сегодня призыв', '');
@@ -274,31 +289,15 @@ export function termMessage(user: UserRecord, now = moscowNow()): string {
   if (progress.daysLeft === 1) {
     lines.push('Завтра дембель');
   }
-  appendNextEventLine(lines, user, moscowCalendarToday(now));
+  appendNextEventLine(lines, user, today);
   return lines.join('\n');
 }
 
-export function currentDates(user: UserRecord): string {
-  if (!user.enlistmentDate || !user.demobilizationDate) {
-    return needDates(user.userName);
-  }
-
-  return withLead(
-    [
-      'Сейчас стоят такие даты:',
-      `Призыв: ${formatHumanDate(fromIsoDay(user.enlistmentDate))}`,
-      `Дембель: ${formatHumanDate(fromIsoDay(user.demobilizationDate))}`,
-      '',
-      'Чтобы поменять, напиши новую дату призыва в формате ДД.ММ.ГГГГ:',
-    ].join('\n'),
-    user.userName,
-  );
-}
-
-export function eventsMessages(user: UserRecord, now = moscowCalendarToday()): string[] {
+export function eventsMessages(user: UserRecord, now = new Date()): string[] {
+  const today = zonedToday(user.timeZone, now);
   const enlistment = user.enlistmentDate ? fromIsoDay(user.enlistmentDate) : null;
   const demobilization = user.demobilizationDate ? fromIsoDay(user.demobilizationDate) : null;
-  const events = buildDisplayEvents(user.events, enlistment, demobilization, now);
+  const events = buildDisplayEvents(user.events, enlistment, demobilization, today);
 
   const lines = [`📍 ${boldText('События')}`];
   if (!enlistment || !demobilization) {
@@ -310,10 +309,10 @@ export function eventsMessages(user: UserRecord, now = moscowCalendarToday()): s
     lines.push('', escapeHtml('На оставшийся срок событий нет.'));
   } else {
     for (const event of events) {
-      lines.push('', formatEventLine(event, now));
+      lines.push('', formatEventLine(event, today));
     }
   }
-  return packLines(lines, 4096);
+  return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
 
 function packLines(lines: string[], limit: number): string[] {
@@ -414,7 +413,7 @@ export function deleteEventsMessages(events: DisplayEvent[], now = moscowCalenda
     lines.push('', `${index + 1}. ${formatEventLine(event, now)}`);
   });
   lines.push('', escapeHtml('Напиши номер. Можно несколько через запятую.'));
-  return packLines(lines, 4096);
+  return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
 
 /** Номера из сообщения. Пробелы не важны: «1,2» и «1, 2» одно и то же. */
@@ -464,11 +463,15 @@ export function eventsRemoved(names: string[]): string {
   return names.map((name) => eventRemoved(name)).join('\n');
 }
 
-export function settingsMessage(user?: UserRecord, now = moscowNow()): string {
+export function settingsMessage(user?: UserRecord, now = new Date()): string {
+  const clock = user ? zonedNow(user.timeZone, now) : moscowNow(now);
   const lines = [`⚙️ ${boldText('Настройки')}`, ''];
-  const status = user ? settingsStatusLine(user, now) : null;
+  const status = user ? settingsStatusLine(user, clock) : null;
   if (status) {
     lines.push(status, '');
+  }
+  if (user) {
+    lines.push(`Часовой пояс – ${escapeHtml(timeZoneLabel(user.timeZone))}`, '');
   }
   lines.push('Хочешь изменить данные?');
   return lines.join('\n');
@@ -476,7 +479,7 @@ export function settingsMessage(user?: UserRecord, now = moscowNow()): string {
 
 export function deleteAllDataConfirm(userName?: string): string {
   return withLead(
-    'Удалю имена, даты службы и события. Это нельзя отменить. Точно удалить?',
+    'Удалю имена, даты службы и события. Пара исчезнет из сводок всех бесед. Это нельзя отменить. Точно удалить?',
     userName,
   );
 }
@@ -492,6 +495,9 @@ function settingsStatusLine(user: UserRecord, now: Date): string | null {
 
   const enlistment = fromIsoDay(user.enlistmentDate);
   const demobilization = fromIsoDay(user.demobilizationDate);
+  if (!enlistment || !demobilization) {
+    return null;
+  }
   const progress = calculateServiceProgress(enlistment, demobilization, now);
   const address = escapeHtml(capitalizeWord(user.userName.trim() || 'милая'));
   const loved = partnerPhrase(user.partnerName);
@@ -529,6 +535,28 @@ export function askServiceDates(userName?: string): string {
     'Напиши даты призыва и дембеля в таком виде: дата призыва / дата дембеля. Формат даты вот такой: ДД.ММ.ГГГГ',
     userName,
   );
+}
+
+export function askTimezone(userName?: string): string {
+  return withLead(
+    'Даты записала. Теперь выбери часовой пояс – по нему я пойму, какой у тебя сегодня день',
+    userName,
+  );
+}
+
+export function askTimezoneSettings(user: UserRecord): string {
+  return withLead(
+    `Сейчас стоит ${timeZoneLabel(user.timeZone)}. Выбери другой кнопкой ниже`,
+    user.userName,
+  );
+}
+
+export function timezoneSaved(timeZone: string): string {
+  return `Записала часовой пояс – ${timeZoneLabel(timeZone)} 🤍`;
+}
+
+export function timezonePickButton(userName?: string): string {
+  return withLead('Часовой пояс выбирается кнопкой ниже', userName);
 }
 
 export function badNames(userName?: string): string {
@@ -703,11 +731,20 @@ export function formatFeedbackForAdmin(input: {
 }
 
 export function digestTimeMsk(hour: number = DIGEST_HOUR): string {
-  const safe = Math.min(23, Math.max(0, Math.trunc(hour) || DIGEST_HOUR));
+  const truncated = Math.trunc(hour);
+  const safe = Number.isFinite(truncated) ? Math.min(23, Math.max(0, truncated)) : DIGEST_HOUR;
   return `${String(safe).padStart(2, '0')}:00 МСК`;
 }
 
-export function nearestEventMessage(user: UserRecord, today = moscowCalendarToday()): string | null {
+export function digestHourHint(hour: number): string {
+  const label = digestTimeMsk(hour);
+  if (Math.trunc(hour) === 0) {
+    return `${label}. Час 0 значит сразу после полуночи`;
+  }
+  return label;
+}
+
+export function nearestEventMessage(user: UserRecord, today = zonedToday(user.timeZone)): string | null {
   if (!user.enlistmentDate || !user.demobilizationDate) {
     return null;
   }
@@ -720,7 +757,7 @@ export function nearestEventMessage(user: UserRecord, today = moscowCalendarToda
   return formatNextEventTeaser(next, today);
 }
 
-export function nearestEventForPersonMessage(user: UserRecord, today = moscowCalendarToday()): string {
+export function nearestEventForPersonMessage(user: UserRecord, today = zonedToday(user.timeZone)): string {
   const name = personHtml(user);
   const line = nearestEventMessage(user, today);
   if (!line) {
@@ -747,10 +784,10 @@ export function groupNearestEventsMessage(users: UserRecord[], today = moscowCal
   rows.sort((a, b) => a.localeCompare(b, 'ru'));
   if (rows.length === 0) {
     lines.push('На срок службы ближайших событий не осталось');
-    return packLines(lines, 4096);
+    return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
   }
   lines.push(...rows);
-  return packLines(lines, 4096);
+  return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
 
 function calendarMonthTitle(monthAnchor: Date): string {
@@ -790,14 +827,14 @@ function calendarGroupBlockForUser(user: UserRecord, monthAnchor: Date, today: D
 
 export function calendarMonthForPersonMessage(
   user: UserRecord,
-  today = moscowCalendarToday(),
+  today = zonedToday(user.timeZone),
   monthAnchor: Date = today,
-): string {
+): string[] {
   const monthTitle = calendarMonthTitle(monthAnchor);
   const monthEsc = escapeHtml(monthTitle);
   const header = `🪖 События пары ${coupleBoldUnderlineHtml(user)} на ${monthEsc}:`;
   if (!user.enlistmentDate || !user.demobilizationDate) {
-    return `${header}\n\nСначала поставь даты службы в личке`;
+    return packLines([header, '', 'Сначала поставь даты службы в личке'], TELEGRAM_MESSAGE_LIMIT);
   }
   const events = calendarMonthEventsForUser(user, monthAnchor, today);
   const lines = [header, ''];
@@ -806,7 +843,7 @@ export function calendarMonthForPersonMessage(
   } else {
     lines.push(...events.map((event) => formatCalendarMonthEventLine(event, today)));
   }
-  return lines.join('\n').trimEnd();
+  return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
 
 export function groupCalendarMonthMessage(
@@ -828,12 +865,12 @@ export function groupCalendarMonthMessage(
   blocks.sort((a, b) => a[0]?.localeCompare(b[0] ?? '', 'ru') ?? 0);
   if (blocks.length === 0) {
     lines.push(`В ${monthTitle.toLocaleLowerCase('ru')} у сводки событий нет`);
-    return packLines(lines, 4096);
+    return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
   }
   for (const block of blocks) {
     lines.push(...block);
   }
-  return packLines(lines, 4096);
+  return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
 
 export function buildTomorrowPreviewLines(users: UserRecord[], today: Date): string[] {
@@ -871,9 +908,9 @@ export function groupHello(): string {
     `– все пары сводки (${codeText('список всех участников чата')} или /list_all_members);`,
     `– события на сегодня (${codeText('События')} или /list_events)`,
     '',
-    `✍🏻 Сводку ддд присылаю в настраиваемый час (по умолчанию ${digestTime}). О вехах на завтра напомню вечером около ${tomorrowTime}. Поздравляю с событиями в день!`,
+    `✍🏻 Сводку ддд присылаю в настраиваемый час (по умолчанию ${digestTime}). События и поздравления с призывом и дембелем – не раньше часа событий, по умолчанию тоже ${digestTime}. О вехах на завтра напомню вечером около ${tomorrowTime}. Часы беседы считаются по Москве.`,
     '',
-    `Админы: ${codeText('Частота')} и ${codeText('Время')}, или /lists_settings — настройки автосводки и событий`,
+    `Админы: ${codeText('Частота')} и ${codeText('Время')}, или /lists_settings – настройки автосводки и событий`,
     '',
     `В сводку: личка с датами, затем ${codeText('Новый таймер')} или /newdmb. Выйти: ${codeText('убрать меня')} или /out_dmb`,
     '',
@@ -886,7 +923,8 @@ export function groupNeedPrivate(): string {
 }
 
 function digestNick(user: UserRecord): string {
-  return user.firstName.trim() || 'подруга';
+  const plain = user.firstName.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return plain || 'подруга';
 }
 
 export function groupJoinedDigest(user: UserRecord): string {
@@ -922,30 +960,28 @@ export function digestHolidayJoinHint(): string {
   return 'Чтобы получать поздравления, напиши мне в личку и укажи даты, а затем в этом чате пришли команду Новый таймер или /newdmb';
 }
 
-function groupGirlName(user: UserRecord): string {
-  return escapeHtml(user.firstName.trim() || 'подруга');
-}
-
 export function groupDemobilizationCelebration(user: UserRecord): string {
-  const name = groupGirlName(user);
+  const pair = coupleHtml(user);
   const username = user.username?.replace(/^@/, '').trim();
   const closing = username
     ? `@${escapeHtml(username)}, счастливого <b>совместного</b> будущего!`
-    : `${name}, счастливого <b>совместного</b> будущего!`;
+    : `${pair}, счастливого <b>совместного</b> будущего!`;
   return [
     '🎖️ <b>ДОЛГОЖДАННЫЙ ДЕМБЕЛЬ</b>',
     '',
-    `Любимый отслужил – ${name} дождалась!`,
+    `Сегодня дембель у ${pair}`,
     '',
     closing,
   ].join('\n');
 }
 
 export function groupEnlistmentCelebration(user: UserRecord): string {
+  const pair = coupleHtml(user);
+  const verb = user.userName.trim() && user.partnerName.trim() ? 'отмечают' : 'отмечает';
   return [
     '💔 <b>ПРИЗЫВ</b>',
     '',
-    `${groupGirlName(user)} сегодня отправила любимого на службу`,
+    `${pair} сегодня ${verb} призыв`,
     '',
     'Это не повод расстраиваться, ведь таймер наконец-то начал тикать!',
   ].join('\n');
@@ -957,37 +993,38 @@ export function listsSettingsText(
   digestHour: number,
   eventsHour: number,
 ): string {
-  const dmbTime = digestTimeMsk(digestHour);
-  const eventsTime = digestTimeMsk(eventsHour);
   const scheduleLine =
     mode === 'never'
-      ? 'Авторассылки в чат не присылаю — сводку, события, вехи, «завтра»'
-      : `Сводку дембелей присылаю ${phrase}, не раньше ${dmbTime}`;
+      ? 'Авторассылки в чат не присылаю – сводку, события, вехи, «завтра»'
+      : `Сводку дембелей присылаю ${phrase}, не раньше ${digestHourHint(digestHour)}`;
   const eventsLine =
     mode === 'never'
       ? 'События за сегодня, вехи и напоминания не шлю автоматически'
-      : `События за сегодня шлю не раньше ${eventsTime}`;
+      : `События за сегодня и поздравления с призывом и дембелем шлю не раньше ${digestHourHint(eventsHour)}`;
   return [
     scheduleLine,
     eventsLine,
+    `Напоминание «завтра» – около ${digestTimeMsk(TOMORROW_EVENING_HOUR)}`,
+    'Сводка, события и календарь беседы считаются по Москве. Личный срок – по поясу человека.',
+    '«Раз в месяц» – это 30 суток от прошлой сводки. Если бот проспал день, следующее окно сдвигается.',
     '',
     `Как часто сводка: ${codeText('Частота Никогда')}, ${codeText('Частота 10')} или /lists_settings никогда, /lists_settings 10`,
     `Час сводки: ${codeText('Время 10')}, /lists_settings dmb 10`,
-    `Час событий: /lists_settings events 9`,
-    'Кнопки ниже — интервал, часы',
+    `Час событий: /lists_settings events 9. Голое «Время» открывает оба часа`,
+    'Кнопки ниже – интервал, часы',
   ].join('\n');
 }
 
 export function digestSaved(mode: DigestMode, phrase: string, digestHour: number): string {
   if (mode === 'never') {
-    return 'Хорошо. Авторассылки в чат не присылаю. Сводка — Сводка или /list_dmb, события — События или /list_events';
+    return 'Хорошо. Авторассылки в чат не присылаю. Сводка – Сводка или /list_dmb, события – События или /list_events';
   }
   return `Хорошо. Сводка дембелей будет ${phrase}, не раньше ${digestTimeMsk(digestHour)}`;
 }
 
 export function listDmbHourSettingsText(digestHour: number): string {
   return [
-    `Сводку дембелей присылаю не раньше ${digestTimeMsk(digestHour)}`,
+    `Сводку дембелей присылаю не раньше ${digestHourHint(digestHour)}`,
     '',
     `Напиши час от 0 до 23: ${codeText('Время 10')} или /lists_settings dmb 10`,
   ].join('\n');
@@ -995,7 +1032,7 @@ export function listDmbHourSettingsText(digestHour: number): string {
 
 export function listEventsHourSettingsText(eventsHour: number): string {
   return [
-    `События за сегодня шлю не раньше ${digestTimeMsk(eventsHour)}`,
+    `События за сегодня и поздравления с призывом и дембелем шлю не раньше ${digestHourHint(eventsHour)}`,
     '',
     'Напиши час от 0 до 23: /lists_settings events 9',
   ].join('\n');
@@ -1014,11 +1051,11 @@ export function listHourCustomHint(): string {
 }
 
 export function groupLeftDigest(user: UserRecord): string {
-  return `${digestNick(user)}, убрала тебя из сводки этого чата. Вернуться — Новый таймер или /newdmb`;
+  return `${digestNick(user)}, убрала тебя из сводки этого чата. Вернуться – Новый таймер или /newdmb`;
 }
 
 export function groupNotInDigest(): string {
-  return 'Тебя нет в сводке этой беседы. Чтобы вернуться — Новый таймер или /newdmb';
+  return 'Тебя нет в сводке этой беседы. Чтобы вернуться – Новый таймер или /newdmb';
 }
 
 export function groupNoNearestEvent(): string {
@@ -1045,9 +1082,8 @@ export function groupNeedDates(): string {
   return 'У тебя ещё нет дат службы. Напиши мне в личку, я запишу.';
 }
 
-export function groupTermForPerson(user: UserRecord, now = moscowNow()): string {
-  const name = user.firstName.trim() || 'друг';
-  return `${boldText(name)}\n\n${termMessage(user, now)}`;
+export function groupTermForPerson(user: UserRecord, now = new Date()): string {
+  return termMessage(user, now, userLinkHtml(user));
 }
 
 export function groupTimerOnlyInChat(): string {
@@ -1056,6 +1092,22 @@ export function groupTimerOnlyInChat(): string {
 
 export function groupTimerUnknown(): string {
   return 'Этого человека я не знаю. Пусть напишет мне в личку /start и поставит даты.';
+}
+
+export function groupTimerNotInDigest(): string {
+  return 'Этого человека нет в сводке этой беседы.';
+}
+
+export function groupSlowDown(): string {
+  return 'Секунду, я ещё собираю прошлый ответ в этом чате';
+}
+
+export function tooManyCustomEvents(): string {
+  return 'Своих событий уже 100. Удали лишние, потом добавлю новое.';
+}
+
+export function duplicateCustomEvent(): string {
+  return 'Такое событие на эту дату уже есть.';
 }
 
 export function groupTimerNotInChat(): string {
@@ -1074,6 +1126,83 @@ export function groupNeedSubscription(): string {
   return `Чтобы я могла отвечать, подпишись на канал «Девичья служба»: ${channelUrl}`;
 }
 
-export function menuHint(userName?: string): string {
-  return withLead('Можно смотреть срок, события или написать автору. Кнопки внизу.', userName);
+const AUDIENCE_LIMIT = 3500;
+
+function formatAudienceWhen(iso: string | null): string {
+  if (!iso) {
+    return 'неизвестно';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return 'неизвестно';
+  }
+  return new Intl.DateTimeFormat('ru-RU', {
+    timeZone: 'Europe/Moscow',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+    .format(date)
+    .replace(',', '');
+}
+
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function packPlain(text: string): string[] {
+  if (text.length <= AUDIENCE_LIMIT) {
+    return [text];
+  }
+  const messages: string[] = [];
+  let current = '';
+  for (const line of text.split('\n')) {
+    const next = current ? `${current}\n${line}` : line;
+    if (next.length > AUDIENCE_LIMIT && current) {
+      messages.push(current);
+      current = line;
+      continue;
+    }
+    current = next;
+  }
+  if (current) {
+    messages.push(current);
+  }
+  return messages;
+}
+
+export function audienceMessages(snapshot: AudienceSnapshot): string[] {
+  const head = [
+    `Пользователей ${snapshot.users}`,
+    `С именем ${snapshot.withUsername}`,
+    `Без имени ${snapshot.withoutUsername}`,
+    `Групп, где бот есть, ${snapshot.groupsNow}`,
+    `Групп, откуда бот вышел, ${snapshot.groupsLeft}`,
+  ];
+  const people = snapshot.people.map(
+    (person) => `${person.telegramId} ${person.username ?? 'без имени'} с ${formatAudienceWhen(person.addedAt)}`,
+  );
+  const groupLine = (group: AudienceSnapshot['groups'][number]): string => {
+    const title = oneLine(group.title) || 'без названия';
+    const added = `добавлен ${formatAudienceWhen(group.addedAt)}`;
+    if (group.present) {
+      return `${group.chatId} ${title} ${added}`;
+    }
+    return `${group.chatId} ${title} ${added} удалён ${formatAudienceWhen(group.removedAt)}`;
+  };
+  const currentGroups = snapshot.groups.filter((group) => group.present).map(groupLine);
+  const leftGroups = snapshot.groups.filter((group) => !group.present).map(groupLine);
+  const blocks = [head.join('\n')];
+  if (people.length > 0) {
+    blocks.push(['Люди', ...people].join('\n'));
+  }
+  if (currentGroups.length > 0) {
+    blocks.push(['Группы', ...currentGroups].join('\n'));
+  }
+  if (leftGroups.length > 0) {
+    blocks.push(['Вышел', ...leftGroups].join('\n'));
+  }
+  return packPlain(blocks.join('\n\n'));
 }

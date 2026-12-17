@@ -86,6 +86,17 @@ export function inflectSeconds(count: number): string {
   }
 }
 
+export function inflectMonths(count: number): string {
+  switch (dayCountForm(count)) {
+    case 'one':
+      return 'месяц';
+    case 'few':
+      return 'месяца';
+    case 'many':
+      return 'месяцев';
+  }
+}
+
 export function getTimeBreakdown(from: Date, to: Date): TimeBreakdown {
   const diffMs = Math.max(0, to.getTime() - from.getTime());
   const totalSeconds = Math.floor(diffMs / 1000);
@@ -143,9 +154,41 @@ export function toIsoDay(date: Date): string {
   return format(startOfDay(date), 'yyyy-MM-dd');
 }
 
-export function fromIsoDay(iso: string): Date {
-  const [year, month, day] = iso.split('-').map(Number);
-  return startOfDay(new Date(year, month - 1, day));
+/** Дольше этого срока кнопки 365 и 547 не бывают, а ручной ввод не должен раздувать события. */
+export const MAX_SERVICE_DAYS = 800;
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function fromIsoDay(iso: string | null | undefined): Date | null {
+  if (!iso) {
+    return null;
+  }
+  const match = ISO_DAY.exec(iso.trim());
+  if (!match) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = startOfDay(new Date(year, month - 1, day));
+  if (
+    !isValid(date) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+export function serviceSpanDays(enlistment: Date, demobilization: Date): number {
+  return differenceInCalendarDays(startOfDay(demobilization), startOfDay(enlistment));
+}
+
+export function serviceSpanAllowed(enlistment: Date, demobilization: Date): boolean {
+  const days = serviceSpanDays(enlistment, demobilization);
+  return days >= 1 && days <= MAX_SERVICE_DAYS;
 }
 
 export function parseFullDate(input: string): Date | null {
@@ -172,33 +215,6 @@ export function parseFullDate(input: string): Date | null {
   }
 
   return date;
-}
-
-export function parseMonthDay(input: string): { month: number; day: number } | null {
-  const match = /^(\d{1,2})[./](\d{1,2})$/.exec(input.trim());
-  if (!match) {
-    return null;
-  }
-
-  const day = Number(match[1]);
-  const month = Number(match[2]);
-  if (!isValidMonthDay(month, day)) {
-    return null;
-  }
-
-  return { month, day };
-}
-
-export function isValidMonthDay(month: number, day: number): boolean {
-  if (!Number.isInteger(month) || !Number.isInteger(day)) {
-    return false;
-  }
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-
-  const probe = new Date(2024, month - 1, day);
-  return probe.getMonth() === month - 1 && probe.getDate() === day;
 }
 
 export function calculateServiceProgress(

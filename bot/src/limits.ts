@@ -1,0 +1,1 @@
+export const TELEGRAM_MESSAGE_LIMIT = 4096;

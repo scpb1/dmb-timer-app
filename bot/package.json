@@ -5,9 +5,12 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
-    "import-json": "tsx src/importJson.ts"
+    "import-json": "tsx src/importJson.ts",
+    "test": "tsx --test src/audit.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@grammyjs/runner": "^2.0.3",
     "date-fns": "^4.4.0",
     "dotenv": "^16.4.7",
     "grammy": "^1.35.0",

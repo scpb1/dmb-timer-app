@@ -1,8 +1,12 @@
 import { Client, Pool, types, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 
 import { config } from './config';
+import { MOSCOW_TIME_ZONE, TIME_ZONE_CHOICES } from './time';
 
-types.setTypeParser(20, (value) => Number(value));
+types.setTypeParser(20, (value) => {
+  const asNumber = Number(value);
+  return Number.isSafeInteger(asNumber) ? asNumber : value;
+});
 
 export type DbClient = PoolClient;
 
@@ -20,6 +24,7 @@ CREATE TABLE IF NOT EXISTS users (
   partner_name text NOT NULL DEFAULT '',
   enlistment_date text,
   demobilization_date text,
+  time_zone text NOT NULL DEFAULT 'Europe/Moscow',
   events jsonb NOT NULL,
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL
@@ -40,14 +45,32 @@ CREATE TABLE IF NOT EXISTS chats (
   last_milestone_on text,
   last_tomorrow_on text,
   created_at timestamptz NOT NULL,
-  updated_at timestamptz NOT NULL
+  updated_at timestamptz NOT NULL,
+  bot_present boolean NOT NULL DEFAULT true,
+  added_at timestamptz,
+  removed_at timestamptz
 );
+
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS bot_present boolean NOT NULL DEFAULT true;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS added_at timestamptz;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS removed_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS chat_members (
   chat_id bigint NOT NULL REFERENCES chats(chat_id) ON DELETE CASCADE ON UPDATE CASCADE,
   telegram_id bigint NOT NULL,
   position integer NOT NULL,
   PRIMARY KEY (chat_id, telegram_id)
+);
+
+CREATE INDEX IF NOT EXISTS chat_members_telegram_idx
+  ON chat_members (telegram_id);
+
+CREATE TABLE IF NOT EXISTS chat_sent_notices (
+  chat_id bigint NOT NULL REFERENCES chats(chat_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  day text NOT NULL,
+  kind text NOT NULL,
+  notice_key text NOT NULL,
+  PRIMARY KEY (chat_id, day, kind, notice_key)
 );
 
 CREATE TABLE IF NOT EXISTS pending_feedback (
@@ -59,7 +82,20 @@ CREATE TABLE IF NOT EXISTS pending_feedback (
   body text NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS bot_sessions (
+  key text PRIMARY KEY,
+  value jsonb NOT NULL,
+  updated_at timestamptz NOT NULL
+);
 `;
+
+function sqlTimeZoneId(zone: string): string {
+  if (!/^[A-Za-z0-9_+\-/]+$/.test(zone)) {
+    throw new Error(`Некорректный часовой пояс ${zone}`);
+  }
+  return zone;
+}
 
 let pool: Pool | null = null;
 let ensuring: Promise<void> | null = null;
@@ -67,8 +103,20 @@ let ensuring: Promise<void> | null = null;
 export function getPool(): Pool {
   if (!pool) {
     pool = new Pool({ connectionString: config.databaseUrl, max: 10 });
+    pool.on('error', (error) => {
+      console.error('Postgres оборвал простаивающее соединение', error);
+    });
   }
   return pool;
+}
+
+export async function closePool(): Promise<void> {
+  const current = pool;
+  pool = null;
+  ensuring = null;
+  if (current) {
+    await current.end();
+  }
 }
 
 export async function query<T extends QueryResultRow = QueryResultRow>(
@@ -142,8 +190,45 @@ async function ensureDatabaseOnce(): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(SCHEMA_SQL);
+    await applyTimeZones(client);
+    warnIfRemoteWithoutSsl(config.databaseUrl);
   } finally {
     client.release();
+  }
+}
+
+async function applyTimeZones(client: PoolClient): Promise<void> {
+  const moscow = sqlTimeZoneId(MOSCOW_TIME_ZONE);
+  const allowed = TIME_ZONE_CHOICES.map((zone) => sqlTimeZoneId(zone.id));
+  await client.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS time_zone text');
+  await client.query(
+    `
+    UPDATE users
+    SET time_zone = $1
+    WHERE time_zone IS NULL
+       OR btrim(time_zone) = ''
+       OR NOT (time_zone = ANY($2::text[]))
+    `,
+    [moscow, allowed],
+  );
+  await client.query(`ALTER TABLE users ALTER COLUMN time_zone SET DEFAULT '${moscow}'`);
+  await client.query('ALTER TABLE users ALTER COLUMN time_zone SET NOT NULL');
+}
+
+function warnIfRemoteWithoutSsl(connectionString: string): void {
+  let host = '';
+  let protocol = '';
+  try {
+    const url = new URL(connectionString);
+    host = url.hostname;
+    protocol = url.protocol;
+    const ssl = url.searchParams.get('sslmode');
+    const local = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    if (!local && ssl !== 'require' && ssl !== 'verify-full' && ssl !== 'verify-ca' && protocol !== 'socket:') {
+      console.warn('DATABASE_URL указывает не на этот компьютер и без sslmode. Для удалённой базы добавь sslmode=require');
+    }
+  } catch {
+    console.warn('Не разобрала DATABASE_URL, чтобы проверить sslmode');
   }
 }
 

@@ -8,6 +8,11 @@ export function personHtml(user: { firstName: string }): string {
   return escapeHtml(user.firstName.trim() || 'друг');
 }
 
+/** Ник со ссылкой на профиль. Текст ссылки – имя в Telegram. */
+export function userLinkHtml(user: { telegramId: number; firstName: string }): string {
+  return `<a href="tg://user?id=${user.telegramId}">${personHtml(user)}</a>`;
+}
+
 export function coupleHtml(user: { userName: string; partnerName: string; firstName: string }): string {
   const girl = user.userName.trim() || user.firstName.trim() || 'подруга';
   const partner = user.partnerName.trim();
@@ -162,17 +167,17 @@ export function parseCalendarPersonAsk(
   text: string,
   entities: readonly TimerMentionEntity[] | undefined,
   today: Date,
-): { ask: TimerAsk; monthAnchor: Date } | null {
+): { ask: TimerAsk; monthAnchor: Date; explicitMonth: boolean } | null {
   const mention = parseMentionAsk(CALENDAR_WORD, text, entities);
   if (mention) {
-    return { ask: mention, monthAnchor: defaultMonthAnchor(today) };
+    return { ask: mention, monthAnchor: defaultMonthAnchor(today), explicitMonth: false };
   }
 
   const trimmed = text.trim();
   const lower = trimmed.toLocaleLowerCase('ru');
   const wordLower = CALENDAR_WORD.toLocaleLowerCase('ru');
   if (lower === wordLower) {
-    return { ask: { kind: 'self' }, monthAnchor: defaultMonthAnchor(today) };
+    return { ask: { kind: 'self' }, monthAnchor: defaultMonthAnchor(today), explicitMonth: false };
   }
 
   const prefix = new RegExp(`^${escapeRegex(CALENDAR_WORD)}\\s+(.+)$`, 'iu');
@@ -188,7 +193,7 @@ export function parseCalendarPersonAsk(
   if (!monthAnchor) {
     return null;
   }
-  return { ask: { kind: 'self' }, monthAnchor };
+  return { ask: { kind: 'self' }, monthAnchor, explicitMonth: true };
 }
 
 export function parseCalendarChatAsk(text: string, today: Date): { monthAnchor: Date } | null {
@@ -217,9 +222,8 @@ function escapeRegex(value: string): string {
 }
 
 export function askFromReply(text: string, triggerWords: string[], replyUserId: number): TimerAsk | null {
-  const trimmed = text.trim().toLocaleLowerCase('ru');
   for (const word of triggerWords) {
-    if (trimmed === word.toLocaleLowerCase('ru')) {
+    if (isExactWord(text, word)) {
       return { kind: 'id', telegramId: replyUserId };
     }
   }
@@ -227,42 +231,48 @@ export function askFromReply(text: string, triggerWords: string[], replyUserId: 
 }
 
 export function isSummaryWord(text: string): boolean {
-  return text.trim().toLocaleLowerCase('ru') === 'сводка';
+  return isExactWord(text, 'сводка');
 }
 
 const ACTIVE_ROSTER_PHRASE = 'список участников чата';
 const ALL_ROSTER_PHRASE = 'список всех участников чата';
 
 export function isActiveRosterPhrase(text: string): boolean {
-  return text.trim().toLocaleLowerCase('ru') === ACTIVE_ROSTER_PHRASE;
+  return isExactWord(text, ACTIVE_ROSTER_PHRASE);
 }
 
 export function isAllRosterPhrase(text: string): boolean {
-  return text.trim().toLocaleLowerCase('ru') === ALL_ROSTER_PHRASE;
+  return isExactWord(text, ALL_ROSTER_PHRASE);
 }
 
 const GROUP_EVENTS_WORD = 'события';
 
 export function isGroupEventsWord(text: string): boolean {
-  return text.trim().toLocaleLowerCase('ru') === GROUP_EVENTS_WORD;
+  return isExactWord(text, GROUP_EVENTS_WORD);
 }
 
 const NEW_TIMER_WORD = 'новый таймер';
 
 export function isNewTimerWord(text: string): boolean {
-  return text.trim().toLocaleLowerCase('ru') === NEW_TIMER_WORD;
+  return isExactWord(text, NEW_TIMER_WORD);
 }
 
 const FREQUENCY_WORD = 'частота';
 
-export function parseFrequencyAsk(text: string): { days?: number; never?: boolean } | null {
+function commandTail(text: string, word: string): string | undefined {
   const leading = text.match(/^\s*/u)?.[0].length ?? 0;
-  const word = text.slice(leading, leading + FREQUENCY_WORD.length);
-  if (word.toLocaleLowerCase('ru') !== FREQUENCY_WORD) {
+  const slice = text.slice(leading, leading + word.length);
+  if (slice.toLocaleLowerCase('ru') !== word.toLocaleLowerCase('ru')) {
+    return undefined;
+  }
+  return text.slice(leading + slice.length).trim();
+}
+
+export function parseFrequencyAsk(text: string): { days?: number; never?: boolean } | null {
+  const tail = commandTail(text, FREQUENCY_WORD);
+  if (tail === undefined) {
     return null;
   }
-
-  const tail = text.slice(leading + word.length).trim();
   if (tail === '') {
     return {};
   }
@@ -276,13 +286,10 @@ export function parseFrequencyAsk(text: string): { days?: number; never?: boolea
 }
 
 export function parseDigestHourAsk(text: string): { hour?: number } | null {
-  const leading = text.match(/^\s*/u)?.[0].length ?? 0;
-  const word = text.slice(leading, leading + HOUR_WORD.length);
-  if (word.toLocaleLowerCase('ru') !== HOUR_WORD) {
+  const tail = commandTail(text, HOUR_WORD);
+  if (tail === undefined) {
     return null;
   }
-
-  const tail = text.slice(leading + word.length).trim();
   if (tail === '') {
     return {};
   }

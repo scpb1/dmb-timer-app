@@ -1,7 +1,8 @@
 import { config } from './config';
 import { query, withTransaction, type DbClient } from './db';
 import { emptyEvents, KNOWN_EVENTS, normalizeEvents, type EventsStorage } from './events';
-import { DIGEST_HOUR } from './time';
+import { fromIsoDay } from './progress';
+import { DIGEST_HOUR, normalizeTimeZone } from './time';
 
 export interface UserRecord {
   telegramId: number;
@@ -11,6 +12,7 @@ export interface UserRecord {
   partnerName: string;
   enlistmentDate: string | null;
   demobilizationDate: string | null;
+  timeZone: string;
   events: EventsStorage;
   createdAt: string;
   updatedAt: string;
@@ -19,6 +21,7 @@ export interface UserRecord {
 export type FeedbackKind = 'liked' | 'annoys' | 'bug' | 'idea';
 
 export interface PendingFeedback {
+  id: string;
   fromId: number;
   fromName: string;
   fromUsername: string | null;
@@ -29,9 +32,23 @@ export interface PendingFeedback {
 
 export type DigestMode = 'daily' | 'weekly' | 'monthly' | 'custom' | 'never';
 
+export function isDigestMode(value: string): value is DigestMode {
+  return value === 'daily' || value === 'weekly' || value === 'monthly' || value === 'custom' || value === 'never';
+}
+
+export function isFeedbackKind(value: string): value is FeedbackKind {
+  return value === 'liked' || value === 'annoys' || value === 'bug' || value === 'idea';
+}
+
 export interface ChatRecord {
   chatId: number;
   title: string;
+  /** Бот сейчас состоит в этой беседе. */
+  botPresent: boolean;
+  /** Когда бота добавили в беседу. Пусто, если увидели только выход. */
+  addedAt: string | null;
+  /** Когда бота удалили. Пусто, пока он в беседе. */
+  removedAt: string | null;
   mode: DigestMode;
   customDays: number;
   digestHour: number;
@@ -47,8 +64,6 @@ export interface ChatRecord {
 
 export const JSON_IMPORT_FLAG = 'json_store_imported_at';
 
-const DIGEST_MODES = new Set<DigestMode>(['daily', 'weekly', 'monthly', 'custom', 'never']);
-
 interface UserRow {
   telegram_id: number;
   username: string | null;
@@ -57,6 +72,7 @@ interface UserRow {
   partner_name: string;
   enlistment_date: string | null;
   demobilization_date: string | null;
+  time_zone: string | null;
   events: unknown;
   created_at: Date | string;
   updated_at: Date | string;
@@ -65,6 +81,9 @@ interface UserRow {
 interface ChatRow {
   chat_id: number;
   title: string;
+  bot_present: boolean;
+  added_at: Date | string | null;
+  removed_at: Date | string | null;
   mode: string;
   custom_days: number;
   digest_hour: number;
@@ -79,6 +98,7 @@ interface ChatRow {
 }
 
 interface FeedbackRow {
+  id: string;
   from_id: number;
   from_name: string;
   from_username: string | null;
@@ -118,6 +138,15 @@ function asText(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** Username Telegram уже приходит без @. На всякий случай снимаем @ и пустую строку. */
+export function storedUsername(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const clean = value.replace(/^@+/, '').trim();
+  return clean || null;
+}
+
 function normalizeDigestHour(value: unknown): number {
   const hour = typeof value === 'number' ? Math.trunc(value) : DIGEST_HOUR;
   if (!Number.isFinite(hour)) {
@@ -127,7 +156,7 @@ function normalizeDigestHour(value: unknown): number {
 }
 
 function normalizeMode(value: unknown): DigestMode {
-  return typeof value === 'string' && DIGEST_MODES.has(value as DigestMode) ? (value as DigestMode) : 'daily';
+  return typeof value === 'string' && isDigestMode(value) ? value : 'daily';
 }
 
 function normalizeCustomDays(value: unknown): number {
@@ -148,12 +177,13 @@ function memberIdsOf(value: Array<number | string> | null): number[] {
 function mapUser(row: UserRow): UserRecord {
   return {
     telegramId: Number(row.telegram_id),
-    username: row.username ?? null,
+    username: storedUsername(row.username),
     firstName: typeof row.first_name === 'string' ? row.first_name : '',
     userName: typeof row.user_name === 'string' ? row.user_name : '',
     partnerName: typeof row.partner_name === 'string' ? row.partner_name : '',
     enlistmentDate: row.enlistment_date ?? null,
     demobilizationDate: row.demobilization_date ?? null,
+    timeZone: normalizeTimeZone(row.time_zone),
     events: normalizeEvents(row.events),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
@@ -179,6 +209,9 @@ function mapChat(row: ChatRow): ChatRecord {
   return normalizeChat({
     chatId: Number(row.chat_id),
     title: row.title ?? '',
+    botPresent: row.bot_present !== false,
+    addedAt: row.added_at ? toIso(row.added_at) : null,
+    removedAt: row.removed_at ? toIso(row.removed_at) : null,
     mode: normalizeMode(row.mode),
     customDays: row.custom_days,
     digestHour,
@@ -195,6 +228,7 @@ function mapChat(row: ChatRow): ChatRecord {
 
 function mapFeedback(row: FeedbackRow): PendingFeedback {
   return {
+    id: String(row.id),
     fromId: Number(row.from_id),
     fromName: row.from_name,
     fromUsername: row.from_username ?? null,
@@ -208,6 +242,9 @@ const CHAT_SELECT = `
   SELECT
     c.chat_id,
     c.title,
+    c.bot_present,
+    c.added_at,
+    c.removed_at,
     c.mode,
     c.custom_days,
     c.digest_hour,
@@ -229,20 +266,59 @@ const CHAT_SELECT = `
   FROM chats c
 `;
 
-async function loadUser(client: DbClient, telegramId: number): Promise<UserRecord | undefined> {
-  const result = await client.query<UserRow>('SELECT * FROM users WHERE telegram_id = $1', [telegramId]);
+const userWriteTail = new Map<number, Promise<void>>();
+
+/** Личка и беседа – разные чаты, поэтому очередь апдейтов их не сериализует. */
+function withUserWriteLock<T>(telegramId: number, task: () => Promise<T>): Promise<T> {
+  const previous = userWriteTail.get(telegramId) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  userWriteTail.set(telegramId, settled);
+  void settled.finally(() => {
+    if (userWriteTail.get(telegramId) === settled) {
+      userWriteTail.delete(telegramId);
+    }
+  });
+  return run;
+}
+
+async function loadUser(client: DbClient, telegramId: number, forUpdate = false): Promise<UserRecord | undefined> {
+  const sql = forUpdate
+    ? 'SELECT * FROM users WHERE telegram_id = $1 FOR UPDATE'
+    : 'SELECT * FROM users WHERE telegram_id = $1';
+  const result = await client.query<UserRow>(sql, [telegramId]);
   const row = result.rows[0];
   return row ? mapUser(row) : undefined;
 }
 
+function userWriteParams(user: UserRecord): unknown[] {
+  return [
+    user.telegramId,
+    storedUsername(user.username),
+    user.firstName.trim() || 'друг',
+    user.userName,
+    user.partnerName,
+    user.enlistmentDate,
+    user.demobilizationDate,
+    normalizeTimeZone(user.timeZone),
+    JSON.stringify(normalizeEvents(user.events)),
+    user.createdAt,
+    user.updatedAt,
+  ];
+}
+
+/** Импорт и полная перезапись. В живом боте так писать нельзя: затрёт чужую колонку. */
 async function writeUser(client: DbClient, user: UserRecord): Promise<void> {
   await client.query(
     `
     INSERT INTO users (
       telegram_id, username, first_name, user_name, partner_name,
-      enlistment_date, demobilization_date, events, created_at, updated_at
+      enlistment_date, demobilization_date, time_zone, events, created_at, updated_at
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
     ON CONFLICT (telegram_id) DO UPDATE SET
       username = EXCLUDED.username,
       first_name = EXCLUDED.first_name,
@@ -250,23 +326,95 @@ async function writeUser(client: DbClient, user: UserRecord): Promise<void> {
       partner_name = EXCLUDED.partner_name,
       enlistment_date = EXCLUDED.enlistment_date,
       demobilization_date = EXCLUDED.demobilization_date,
+      time_zone = EXCLUDED.time_zone,
       events = EXCLUDED.events,
-      created_at = EXCLUDED.created_at,
+      created_at = users.created_at,
       updated_at = EXCLUDED.updated_at
     `,
+    userWriteParams(user),
+  );
+}
+
+/** Имя в Telegram. Даты, события и имена пары не трогает. */
+async function writeUserIdentity(
+  client: DbClient,
+  input: { telegramId: number; username?: string | null; firstName?: string | null },
+): Promise<UserRecord> {
+  const timestamp = nowIso();
+  const result = await client.query<UserRow>(
+    `
+    INSERT INTO users (
+      telegram_id, username, first_name, user_name, partner_name,
+      enlistment_date, demobilization_date, time_zone, events, created_at, updated_at
+    )
+    VALUES (
+      $1, $2, COALESCE(NULLIF(btrim($3), ''), 'друг'), '', '',
+      NULL, NULL, $4, $5::jsonb, $6, $6
+    )
+    ON CONFLICT (telegram_id) DO UPDATE SET
+      username = CASE WHEN $7::boolean THEN EXCLUDED.username ELSE users.username END,
+      first_name = CASE
+        WHEN btrim($3) = '' THEN users.first_name
+        ELSE EXCLUDED.first_name
+      END,
+      updated_at = EXCLUDED.updated_at
+    RETURNING *
+    `,
     [
-      user.telegramId,
-      user.username,
-      user.firstName,
-      user.userName,
-      user.partnerName,
-      user.enlistmentDate,
-      user.demobilizationDate,
-      JSON.stringify(user.events),
-      user.createdAt,
-      user.updatedAt,
+      input.telegramId,
+      storedUsername(input.username),
+      input.firstName?.trim() ?? '',
+      normalizeTimeZone(undefined),
+      JSON.stringify(emptyEvents()),
+      timestamp,
+      input.username !== undefined,
     ],
   );
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error(`Не записала пользователя ${input.telegramId}`);
+  }
+  return mapUser(row);
+}
+
+/** Даты, пояс, имена пары и события. Username и first_name остаются как в базе. */
+async function writeUserProfile(client: DbClient, user: UserRecord): Promise<UserRecord> {
+  const params = userWriteParams({
+    ...user,
+    events: normalizeEvents(user.events),
+    timeZone: normalizeTimeZone(user.timeZone),
+    updatedAt: user.updatedAt || nowIso(),
+  });
+  const result = await client.query<UserRow>(
+    `
+    INSERT INTO users (
+      telegram_id, username, first_name, user_name, partner_name,
+      enlistment_date, demobilization_date, time_zone, events, created_at, updated_at
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+    ON CONFLICT (telegram_id) DO UPDATE SET
+      user_name = EXCLUDED.user_name,
+      partner_name = EXCLUDED.partner_name,
+      enlistment_date = EXCLUDED.enlistment_date,
+      demobilization_date = EXCLUDED.demobilization_date,
+      time_zone = EXCLUDED.time_zone,
+      events = EXCLUDED.events,
+      created_at = users.created_at,
+      updated_at = EXCLUDED.updated_at
+    RETURNING *
+    `,
+    params,
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error(`Не записала профиль ${user.telegramId}`);
+  }
+  return mapUser(row);
+}
+
+async function lockChatRow(client: DbClient, chatId: number): Promise<boolean> {
+  const result = await client.query('SELECT chat_id FROM chats WHERE chat_id = $1 FOR UPDATE', [chatId]);
+  return (result.rowCount ?? 0) > 0;
 }
 
 async function loadChat(client: DbClient, chatId: number): Promise<ChatRecord | undefined> {
@@ -275,56 +423,119 @@ async function loadChat(client: DbClient, chatId: number): Promise<ChatRecord | 
   return row ? mapChat(row) : undefined;
 }
 
-async function insertChat(client: DbClient, chat: ChatRecord): Promise<void> {
+function chatWriteParams(chat: ChatRecord): unknown[] {
+  return [
+    chat.chatId,
+    chat.title,
+    chat.botPresent,
+    chat.addedAt,
+    chat.removedAt,
+    chat.mode,
+    chat.customDays,
+    chat.digestHour,
+    chat.eventsHour,
+    chat.lastDigestOn,
+    chat.lastHolidayOn,
+    chat.lastMilestoneOn,
+    chat.lastTomorrowOn,
+    chat.createdAt,
+    chat.updatedAt,
+  ];
+}
+
+const CHAT_UPSERT_SQL = `
+  INSERT INTO chats (
+    chat_id, title, bot_present, added_at, removed_at, mode, custom_days, digest_hour, events_hour,
+    last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+    created_at, updated_at
+  )
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+  ON CONFLICT (chat_id) DO UPDATE SET
+    title = EXCLUDED.title,
+    bot_present = EXCLUDED.bot_present,
+    added_at = EXCLUDED.added_at,
+    removed_at = EXCLUDED.removed_at,
+    mode = EXCLUDED.mode,
+    custom_days = EXCLUDED.custom_days,
+    digest_hour = EXCLUDED.digest_hour,
+    events_hour = EXCLUDED.events_hour,
+    last_digest_on = EXCLUDED.last_digest_on,
+    last_holiday_on = EXCLUDED.last_holiday_on,
+    last_milestone_on = EXCLUDED.last_milestone_on,
+    last_tomorrow_on = EXCLUDED.last_tomorrow_on,
+    created_at = chats.created_at,
+    updated_at = EXCLUDED.updated_at
+`;
+
+async function syncChatMembers(client: DbClient, chatId: number, memberIds: number[]): Promise<void> {
+  const ids = [...new Set(memberIds)];
+  if (ids.length === 0) {
+    await client.query('DELETE FROM chat_members WHERE chat_id = $1', [chatId]);
+    return;
+  }
+  await client.query(
+    'DELETE FROM chat_members WHERE chat_id = $1 AND NOT (telegram_id = ANY($2::bigint[]))',
+    [chatId, ids],
+  );
   await client.query(
     `
-    INSERT INTO chats (
-      chat_id, title, mode, custom_days, digest_hour, events_hour,
-      last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
-      created_at, updated_at
-    )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-    ON CONFLICT (chat_id) DO UPDATE SET
-      title = EXCLUDED.title,
-      mode = EXCLUDED.mode,
-      custom_days = EXCLUDED.custom_days,
-      digest_hour = EXCLUDED.digest_hour,
-      events_hour = EXCLUDED.events_hour,
-      last_digest_on = EXCLUDED.last_digest_on,
-      last_holiday_on = EXCLUDED.last_holiday_on,
-      last_milestone_on = EXCLUDED.last_milestone_on,
-      last_tomorrow_on = EXCLUDED.last_tomorrow_on,
-      created_at = EXCLUDED.created_at,
-      updated_at = EXCLUDED.updated_at
+    INSERT INTO chat_members (chat_id, telegram_id, position)
+    SELECT $1, member_id, (ordinality - 1)::int
+    FROM unnest($2::bigint[]) WITH ORDINALITY AS listed(member_id, ordinality)
+    ON CONFLICT (chat_id, telegram_id) DO UPDATE SET position = EXCLUDED.position
     `,
-    [
-      chat.chatId,
-      chat.title,
-      chat.mode,
-      chat.customDays,
-      chat.digestHour,
-      chat.eventsHour,
-      chat.lastDigestOn,
-      chat.lastHolidayOn,
-      chat.lastMilestoneOn,
-      chat.lastTomorrowOn,
-      chat.createdAt,
-      chat.updatedAt,
-    ],
+    [chatId, ids],
   );
-  await client.query('DELETE FROM chat_members WHERE chat_id = $1', [chat.chatId]);
-  for (let index = 0; index < chat.memberIds.length; index += 1) {
-    await client.query(
-      'INSERT INTO chat_members (chat_id, telegram_id, position) VALUES ($1, $2, $3)',
-      [chat.chatId, chat.memberIds[index], index],
-    );
+}
+
+async function insertChat(client: DbClient, chat: ChatRecord, syncMembers: boolean): Promise<void> {
+  await client.query(CHAT_UPSERT_SQL, chatWriteParams(chat));
+  if (syncMembers) {
+    await syncChatMembers(client, chat.chatId, chat.memberIds);
   }
 }
 
-function blankChat(chatId: number, title: string, timestamp: string): ChatRecord {
+function notePresence(chat: ChatRecord, present: boolean, timestamp: string): boolean {
+  if (chat.botPresent === present) {
+    return false;
+  }
+  chat.botPresent = present;
+  if (present) {
+    chat.addedAt = timestamp;
+    chat.removedAt = null;
+  } else {
+    chat.removedAt = timestamp;
+  }
+  return true;
+}
+
+function earlierIso(a: string | null, b: string | null): string | null {
+  if (!a) {
+    return b;
+  }
+  if (!b) {
+    return a;
+  }
+  return a < b ? a : b;
+}
+
+function laterIso(a: string | null, b: string | null): string | null {
+  if (!a) {
+    return b;
+  }
+  if (!b) {
+    return a;
+  }
+  return a > b ? a : b;
+}
+
+function blankChat(chatId: number, title: string, timestamp: string, present = true): ChatRecord {
   return {
     chatId,
     title,
+    botPresent: present,
+    addedAt: present ? timestamp : null,
+    removedAt: present ? null : timestamp,
     mode: 'daily',
     customDays: 14,
     digestHour: DIGEST_HOUR,
@@ -341,15 +552,42 @@ function blankChat(chatId: number, title: string, timestamp: string): ChatRecord
 
 async function patchChat(chatId: number, patch: (chat: ChatRecord) => void): Promise<ChatRecord | undefined> {
   return withTransaction(async (client) => {
+    if (!(await lockChatRow(client, chatId))) {
+      return undefined;
+    }
     const chat = await loadChat(client, chatId);
     if (!chat) {
       return undefined;
     }
+    const membersBefore = chat.memberIds.join(',');
     patch(chat);
     chat.updatedAt = nowIso();
-    await insertChat(client, chat);
+    await insertChat(client, chat, chat.memberIds.join(',') !== membersBefore);
     return chat;
   });
+}
+
+async function createChat(client: DbClient, chat: ChatRecord): Promise<boolean> {
+  const result = await client.query(
+    `
+    INSERT INTO chats (
+      chat_id, title, bot_present, added_at, removed_at, mode, custom_days, digest_hour, events_hour,
+      last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+      created_at, updated_at
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    ON CONFLICT (chat_id) DO NOTHING
+    RETURNING chat_id
+    `,
+    chatWriteParams(chat),
+  );
+  if ((result.rowCount ?? 0) === 0) {
+    return false;
+  }
+  if (chat.memberIds.length > 0) {
+    await syncChatMembers(client, chat.chatId, chat.memberIds);
+  }
+  return true;
 }
 
 export async function jsonImportStamp(): Promise<string | null> {
@@ -366,19 +604,18 @@ export async function getAdminChatId(): Promise<number | null> {
   return config.adminChatId ?? null;
 }
 
-export async function setAdminChatId(chatId: number): Promise<PendingFeedback[]> {
-  return withTransaction(async (client) => {
-    await client.query(
-      `
-      INSERT INTO app_meta (key, value) VALUES ('admin_chat_id', $1)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-      `,
-      [String(chatId)],
-    );
-    const pending = await client.query<FeedbackRow>('SELECT * FROM pending_feedback ORDER BY id');
-    await client.query('DELETE FROM pending_feedback');
-    return pending.rows.map(mapFeedback);
-  });
+const FEEDBACK_SELECT = `
+  SELECT id::text AS id, from_id, from_name, from_username, kind, body, created_at
+  FROM pending_feedback
+`;
+
+export async function listPendingFeedback(): Promise<PendingFeedback[]> {
+  const pending = await query<FeedbackRow>(`${FEEDBACK_SELECT} ORDER BY id`);
+  return pending.rows.map(mapFeedback);
+}
+
+export async function deletePendingFeedback(id: string): Promise<void> {
+  await query('DELETE FROM pending_feedback WHERE id = $1::bigint', [id]);
 }
 
 export async function findUserByUsername(username: string): Promise<UserRecord | undefined> {
@@ -405,6 +642,26 @@ export async function getUser(telegramId: number): Promise<UserRecord | undefine
   return row ? mapUser(row) : undefined;
 }
 
+export async function getUsersByIds(telegramIds: number[]): Promise<UserRecord[]> {
+  if (telegramIds.length === 0) {
+    return [];
+  }
+  const result = await query<UserRow>('SELECT * FROM users WHERE telegram_id = ANY($1::bigint[])', [telegramIds]);
+  const byId = new Map<number, UserRecord>();
+  for (const row of result.rows) {
+    const user = mapUser(row);
+    byId.set(user.telegramId, user);
+  }
+  const users: UserRecord[] = [];
+  for (const id of telegramIds) {
+    const user = byId.get(id);
+    if (user) {
+      users.push(user);
+    }
+  }
+  return users;
+}
+
 export function digestEveryDays(chat: ChatRecord): number {
   switch (chat.mode) {
     case 'daily':
@@ -425,10 +682,235 @@ export async function listChats(): Promise<ChatRecord[]> {
   return result.rows.map(mapChat);
 }
 
+/** Чаты, которым в этот час ещё есть что отправить. Остальных не таскаем вместе с участниками. */
+export async function listChatsDue(todayKey: string, hourNow: number, tomorrowHour: number): Promise<ChatRecord[]> {
+  const result = await query<ChatRow>(
+    `
+    ${CHAT_SELECT}
+    WHERE c.bot_present = true
+      AND c.mode <> 'never'
+      AND (
+        ($2::int >= c.events_hour AND c.last_milestone_on IS DISTINCT FROM $1)
+        OR ($2::int >= c.events_hour AND c.last_holiday_on IS DISTINCT FROM $1)
+        OR ($2::int >= $3::int AND c.last_tomorrow_on IS DISTINCT FROM $1)
+        OR ($2::int >= c.digest_hour AND c.last_digest_on IS DISTINCT FROM $1)
+      )
+    ORDER BY c.chat_id
+    `,
+    [todayKey, hourNow, tomorrowHour],
+  );
+  return result.rows.map(mapChat);
+}
+
+export async function sentNoticeKeys(chatId: number, day: string, kind: string): Promise<Set<string>> {
+  const result = await query<{ notice_key: string }>(
+    'SELECT notice_key FROM chat_sent_notices WHERE chat_id = $1 AND day = $2 AND kind = $3',
+    [chatId, day, kind],
+  );
+  return new Set(result.rows.map((row) => row.notice_key));
+}
+
+export async function rememberSentNotices(
+  chatId: number,
+  day: string,
+  kind: string,
+  keys: string[],
+): Promise<void> {
+  if (keys.length === 0) {
+    return;
+  }
+  await query(
+    `
+    INSERT INTO chat_sent_notices (chat_id, day, kind, notice_key)
+    SELECT $1, $2, $3, notice_key
+    FROM unnest($4::text[]) AS listed(notice_key)
+    ON CONFLICT DO NOTHING
+    `,
+    [chatId, day, kind, keys],
+  );
+}
+
 export async function getChat(chatId: number): Promise<ChatRecord | undefined> {
   const result = await query<ChatRow>(`${CHAT_SELECT} WHERE c.chat_id = $1`, [chatId]);
   const row = result.rows[0];
   return row ? mapChat(row) : undefined;
+}
+
+export interface AudiencePerson {
+  telegramId: number;
+  username: string | null;
+  addedAt: string;
+}
+
+export interface AudienceGroup {
+  chatId: number;
+  title: string;
+  present: boolean;
+  addedAt: string | null;
+  removedAt: string | null;
+}
+
+export interface AudienceSnapshot {
+  users: number;
+  withUsername: number;
+  withoutUsername: number;
+  groupsNow: number;
+  groupsLeft: number;
+  people: AudiencePerson[];
+  groups: AudienceGroup[];
+}
+
+export async function stripAtFromUsernames(): Promise<number> {
+  const result = await query(
+    `
+    UPDATE users
+    SET username = NULLIF(regexp_replace(btrim(username), '^@+', ''), '')
+    WHERE username IS NOT NULL
+      AND username IS DISTINCT FROM NULLIF(regexp_replace(btrim(username), '^@+', ''), '')
+    `,
+  );
+  return result.rowCount ?? 0;
+}
+
+export async function loadAudience(): Promise<AudienceSnapshot> {
+  const peopleResult = await query<{ telegram_id: number; username: string | null; created_at: Date | string }>(
+    'SELECT telegram_id, username, created_at FROM users ORDER BY created_at, telegram_id',
+  );
+  const groupsResult = await query<{
+    chat_id: number;
+    title: string;
+    bot_present: boolean;
+    added_at: Date | string | null;
+    removed_at: Date | string | null;
+  }>(
+    `
+    SELECT chat_id, title, bot_present, added_at, removed_at
+    FROM chats
+    ORDER BY COALESCE(added_at, created_at), chat_id
+    `,
+  );
+  const people = peopleResult.rows.map((row) => ({
+    telegramId: Number(row.telegram_id),
+    username: storedUsername(row.username),
+    addedAt: toIso(row.created_at),
+  }));
+  const groups = groupsResult.rows.map((row) => ({
+    chatId: Number(row.chat_id),
+    title: row.title ?? '',
+    present: row.bot_present !== false,
+    addedAt: row.added_at ? toIso(row.added_at) : null,
+    removedAt: row.removed_at ? toIso(row.removed_at) : null,
+  }));
+  const withUsername = people.filter((person) => person.username).length;
+  const groupsNow = groups.filter((group) => group.present).length;
+  return {
+    users: people.length,
+    withUsername,
+    withoutUsername: people.length - withUsername,
+    groupsNow,
+    groupsLeft: groups.length - groupsNow,
+    people,
+    groups,
+  };
+}
+
+const CHAT_DATES_FLAG = 'chat_presence_dates_backfilled';
+
+/** Один раз переносит уже известные беседы на новые даты. Повторный запуск даты не двигает. */
+export async function backfillChatPresenceDates(): Promise<void> {
+  const existing = await query<{ value: string }>('SELECT value FROM app_meta WHERE key = $1', [CHAT_DATES_FLAG]);
+  if (existing.rows[0]) {
+    return;
+  }
+  await query('UPDATE chats SET added_at = created_at WHERE added_at IS NULL');
+  await query('UPDATE chats SET removed_at = updated_at WHERE bot_present = false AND removed_at IS NULL');
+  await query('INSERT INTO app_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [
+    CHAT_DATES_FLAG,
+    nowIso(),
+  ]);
+}
+
+/** Создаёт беседу, если её ещё нет, и пишет, состоит бот в ней или уже вышел. */
+async function loadLockedChat(client: DbClient, chatId: number): Promise<ChatRecord | undefined> {
+  if (!(await lockChatRow(client, chatId))) {
+    return undefined;
+  }
+  return loadChat(client, chatId);
+}
+
+export async function ensureChatPresence(chatId: number, title: string, present: boolean): Promise<ChatRecord> {
+  return withTransaction(async (client) => {
+    const timestamp = nowIso();
+    const existing = await loadLockedChat(client, chatId);
+    if (!existing) {
+      const chat = blankChat(chatId, title, timestamp, present);
+      if (await createChat(client, chat)) {
+        return chat;
+      }
+      const raced = await loadLockedChat(client, chatId);
+      if (!raced) {
+        throw new Error(`Не создала беседу ${chatId}`);
+      }
+      return raced;
+    }
+    const presenceChanged = notePresence(existing, present, timestamp);
+    const titleChanged = Boolean(title) && existing.title !== title;
+    if (!presenceChanged && !titleChanged) {
+      return existing;
+    }
+    if (title) {
+      existing.title = title;
+    }
+    existing.updatedAt = timestamp;
+    await insertChat(client, existing, false);
+    return existing;
+  });
+}
+
+export async function setChatPresent(chatId: number, present: boolean): Promise<void> {
+  await withTransaction(async (client) => {
+    const existing = await loadLockedChat(client, chatId);
+    const timestamp = nowIso();
+    if (!existing || !notePresence(existing, present, timestamp)) {
+      return;
+    }
+    existing.updatedAt = timestamp;
+    await insertChat(client, existing, false);
+  });
+}
+
+function absorbMigratedChat(to: ChatRecord, from: ChatRecord, timestamp: string): void {
+  const toIsBlank = to.memberIds.length === 0;
+  to.memberIds = [...new Set([...from.memberIds, ...to.memberIds])];
+  if (toIsBlank) {
+    to.mode = from.mode;
+    to.customDays = from.customDays;
+    to.digestHour = from.digestHour;
+    to.eventsHour = from.eventsHour;
+    to.lastDigestOn = from.lastDigestOn;
+    to.lastHolidayOn = from.lastHolidayOn;
+    to.lastMilestoneOn = from.lastMilestoneOn;
+    to.lastTomorrowOn = from.lastTomorrowOn;
+  } else {
+    if (!to.lastDigestOn && from.lastDigestOn) {
+      to.lastDigestOn = from.lastDigestOn;
+    }
+    if (!to.lastHolidayOn && from.lastHolidayOn) {
+      to.lastHolidayOn = from.lastHolidayOn;
+    }
+    if (!to.lastMilestoneOn && from.lastMilestoneOn) {
+      to.lastMilestoneOn = from.lastMilestoneOn;
+    }
+    if (!to.lastTomorrowOn && from.lastTomorrowOn) {
+      to.lastTomorrowOn = from.lastTomorrowOn;
+    }
+    to.digestHour = normalizeDigestHour(to.digestHour ?? from.digestHour);
+    to.eventsHour = normalizeDigestHour(to.eventsHour ?? from.eventsHour);
+  }
+  to.addedAt = earlierIso(to.addedAt, from.addedAt);
+  to.botPresent = to.botPresent || from.botPresent;
+  to.removedAt = to.botPresent ? null : laterIso(to.removedAt, from.removedAt);
+  to.updatedAt = timestamp;
 }
 
 /** Telegram upgrades group → supergroup; old id must be replaced in storage. */
@@ -436,7 +918,11 @@ export async function migrateChatId(fromId: number, toId: number): Promise<void>
   if (fromId === toId) {
     return;
   }
+  const ordered = fromId < toId ? [fromId, toId] : [toId, fromId];
   await withTransaction(async (client) => {
+    await client.query('SELECT chat_id FROM chats WHERE chat_id = ANY($1::bigint[]) ORDER BY chat_id FOR UPDATE', [
+      ordered,
+    ]);
     const from = await loadChat(client, fromId);
     if (!from) {
       return;
@@ -444,27 +930,20 @@ export async function migrateChatId(fromId: number, toId: number): Promise<void>
     const to = await loadChat(client, toId);
     const timestamp = nowIso();
     if (to) {
-      to.memberIds = [...new Set([...to.memberIds, ...from.memberIds])];
-      if (!to.lastDigestOn && from.lastDigestOn) {
-        to.lastDigestOn = from.lastDigestOn;
-      }
-      if (!to.lastHolidayOn && from.lastHolidayOn) {
-        to.lastHolidayOn = from.lastHolidayOn;
-      }
-      if (!to.lastMilestoneOn && from.lastMilestoneOn) {
-        to.lastMilestoneOn = from.lastMilestoneOn;
-      }
-      if (!to.lastTomorrowOn && from.lastTomorrowOn) {
-        to.lastTomorrowOn = from.lastTomorrowOn;
-      }
-      to.digestHour = normalizeDigestHour(to.digestHour ?? from.digestHour);
-      to.eventsHour = normalizeDigestHour(to.eventsHour ?? from.eventsHour);
-      to.updatedAt = timestamp;
-      await insertChat(client, to);
+      absorbMigratedChat(to, from, timestamp);
+      await insertChat(client, to, true);
+      await client.query(
+        `
+        INSERT INTO chat_sent_notices (chat_id, day, kind, notice_key)
+        SELECT $2, day, kind, notice_key
+        FROM chat_sent_notices
+        WHERE chat_id = $1
+        ON CONFLICT DO NOTHING
+        `,
+        [fromId, toId],
+      );
       await client.query('DELETE FROM chats WHERE chat_id = $1', [fromId]);
     } else {
-      from.chatId = toId;
-      from.updatedAt = timestamp;
       await client.query('UPDATE chats SET chat_id = $2, updated_at = $3 WHERE chat_id = $1', [
         fromId,
         toId,
@@ -472,29 +951,37 @@ export async function migrateChatId(fromId: number, toId: number): Promise<void>
       ]);
     }
 
-    await client.query(
-      `UPDATE app_meta SET value = $2 WHERE key = 'admin_chat_id' AND value = $1`,
-      [String(fromId), String(toId)],
-    );
+    await client.query(`UPDATE app_meta SET value = $2 WHERE key = 'admin_chat_id' AND value = $1`, [
+      String(fromId),
+      String(toId),
+    ]);
   });
 }
 
 export async function ensureChat(chatId: number, title: string): Promise<ChatRecord> {
   return withTransaction(async (client) => {
-    const existing = await loadChat(client, chatId);
     const timestamp = nowIso();
+    const existing = await loadLockedChat(client, chatId);
     if (existing) {
-      if (title && existing.title !== title) {
-        existing.title = title;
+      const nextTitle = title || existing.title;
+      const rejoined = notePresence(existing, true, timestamp);
+      if (existing.title !== nextTitle || rejoined) {
+        existing.title = nextTitle;
         existing.updatedAt = timestamp;
-        await insertChat(client, existing);
+        await insertChat(client, existing, false);
       }
       return existing;
     }
 
     const chat = blankChat(chatId, title, timestamp);
-    await insertChat(client, chat);
-    return chat;
+    if (await createChat(client, chat)) {
+      return chat;
+    }
+    const raced = await loadLockedChat(client, chatId);
+    if (!raced) {
+      throw new Error(`Не создала беседу ${chatId}`);
+    }
+    return raced;
   });
 }
 
@@ -540,54 +1027,55 @@ export async function setChatDigest(
   );
 }
 
-export async function setChatDigestHour(chatId: number, title: string, hour: number): Promise<ChatRecord> {
+type ChatHourField = 'digestHour' | 'eventsHour';
+type ChatDayField = 'lastDigestOn' | 'lastHolidayOn' | 'lastMilestoneOn' | 'lastTomorrowOn';
+
+async function setChatHour(chatId: number, title: string, hour: number, field: ChatHourField): Promise<ChatRecord> {
   await ensureChat(chatId, title);
   const normalized = normalizeDigestHour(hour);
-  return (
-    (await patchChat(chatId, (chat) => {
-      chat.digestHour = normalized;
-      if (title) {
-        chat.title = title;
-      }
-    })) ?? (await ensureChat(chatId, title))
-  );
+  const patched = await patchChat(chatId, (chat) => {
+    chat[field] = normalized;
+    if (title) {
+      chat.title = title;
+    }
+  });
+  return patched ?? (await ensureChat(chatId, title));
+}
+
+const CHAT_DAY_COLUMN: Record<ChatDayField, string> = {
+  lastDigestOn: 'last_digest_on',
+  lastHolidayOn: 'last_holiday_on',
+  lastMilestoneOn: 'last_milestone_on',
+  lastTomorrowOn: 'last_tomorrow_on',
+};
+
+async function markChatDay(chatId: number, field: ChatDayField, day: string): Promise<void> {
+  const column = CHAT_DAY_COLUMN[field];
+  await query(`UPDATE chats SET ${column} = $2, updated_at = now() WHERE chat_id = $1`, [chatId, day]);
+}
+
+export async function setChatDigestHour(chatId: number, title: string, hour: number): Promise<ChatRecord> {
+  return setChatHour(chatId, title, hour, 'digestHour');
 }
 
 export async function setChatEventsHour(chatId: number, title: string, hour: number): Promise<ChatRecord> {
-  await ensureChat(chatId, title);
-  const normalized = normalizeDigestHour(hour);
-  return (
-    (await patchChat(chatId, (chat) => {
-      chat.eventsHour = normalized;
-      if (title) {
-        chat.title = title;
-      }
-    })) ?? (await ensureChat(chatId, title))
-  );
+  return setChatHour(chatId, title, hour, 'eventsHour');
 }
 
 export async function markChatDigest(chatId: number, day: string): Promise<void> {
-  await patchChat(chatId, (chat) => {
-    chat.lastDigestOn = day;
-  });
+  await markChatDay(chatId, 'lastDigestOn', day);
 }
 
 export async function markChatHoliday(chatId: number, day: string): Promise<void> {
-  await patchChat(chatId, (chat) => {
-    chat.lastHolidayOn = day;
-  });
+  await markChatDay(chatId, 'lastHolidayOn', day);
 }
 
 export async function markChatMilestone(chatId: number, day: string): Promise<void> {
-  await patchChat(chatId, (chat) => {
-    chat.lastMilestoneOn = day;
-  });
+  await markChatDay(chatId, 'lastMilestoneOn', day);
 }
 
 export async function markChatTomorrow(chatId: number, day: string): Promise<void> {
-  await patchChat(chatId, (chat) => {
-    chat.lastTomorrowOn = day;
-  });
+  await markChatDay(chatId, 'lastTomorrowOn', day);
 }
 
 export async function upsertUser(input: {
@@ -595,76 +1083,64 @@ export async function upsertUser(input: {
   username?: string | null;
   firstName?: string | null;
 }): Promise<UserRecord> {
-  return withTransaction(async (client) => {
-    const existing = await loadUser(client, input.telegramId);
-    const timestamp = nowIso();
-    const user: UserRecord = existing
-      ? {
-          ...existing,
-          username: input.username === undefined ? existing.username : input.username,
-          firstName: input.firstName?.trim() || existing.firstName,
-          userName: typeof existing.userName === 'string' ? existing.userName : '',
-          partnerName: typeof existing.partnerName === 'string' ? existing.partnerName : '',
-          events: normalizeEvents(existing.events),
-          updatedAt: timestamp,
-        }
-      : {
-          telegramId: input.telegramId,
-          username: input.username ?? null,
-          firstName: input.firstName?.trim() || 'друг',
-          userName: '',
-          partnerName: '',
-          enlistmentDate: null,
-          demobilizationDate: null,
-          events: emptyEvents(),
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-    await writeUser(client, user);
-    return user;
-  });
+  return withUserWriteLock(input.telegramId, () =>
+    withTransaction(async (client) => {
+      await loadUser(client, input.telegramId, true);
+      return writeUserIdentity(client, input);
+    }),
+  );
 }
 
 export async function saveUser(user: UserRecord): Promise<UserRecord> {
-  const next = { ...user, updatedAt: nowIso(), events: normalizeEvents(user.events) };
-  await withTransaction(async (client) => {
-    await writeUser(client, next);
-  });
-  return next;
+  const next = {
+    ...user,
+    updatedAt: nowIso(),
+    events: normalizeEvents(user.events),
+    timeZone: normalizeTimeZone(user.timeZone),
+  };
+  return withUserWriteLock(user.telegramId, () =>
+    withTransaction(async (client) => {
+      await loadUser(client, user.telegramId, true);
+      return writeUserProfile(client, next);
+    }),
+  );
 }
 
 export async function clearUserData(telegramId: number): Promise<UserRecord | undefined> {
-  return withTransaction(async (client) => {
-    const existing = await loadUser(client, telegramId);
-    if (!existing) {
-      return undefined;
-    }
-    const timestamp = nowIso();
-    const user: UserRecord = {
-      telegramId: existing.telegramId,
-      username: existing.username,
-      firstName: existing.firstName,
-      userName: '',
-      partnerName: '',
-      enlistmentDate: null,
-      demobilizationDate: null,
-      events: emptyEvents(),
-      createdAt: existing.createdAt,
-      updatedAt: timestamp,
-    };
-    await writeUser(client, user);
-    await client.query('DELETE FROM chat_members WHERE telegram_id = $1', [telegramId]);
-    return user;
-  });
+  return withUserWriteLock(telegramId, () =>
+    withTransaction(async (client) => {
+      const existing = await loadUser(client, telegramId, true);
+      if (!existing) {
+        return undefined;
+      }
+      const user: UserRecord = {
+        ...existing,
+        userName: '',
+        partnerName: '',
+        enlistmentDate: null,
+        demobilizationDate: null,
+        events: emptyEvents(),
+        updatedAt: nowIso(),
+      };
+      const saved = await writeUserProfile(client, user);
+      await client.query('DELETE FROM chat_members WHERE telegram_id = $1', [telegramId]);
+      return saved;
+    }),
+  );
 }
 
 export async function seedKnownEvents(): Promise<void> {
+  const next = JSON.stringify(KNOWN_EVENTS);
+  const existing = await query<{ value: string }>('SELECT value FROM app_meta WHERE key = $1', ['known_events']);
+  if (existing.rows[0]?.value === next) {
+    return;
+  }
   await query(
     `
     INSERT INTO app_meta (key, value) VALUES ('known_events', $1)
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
     `,
-    [JSON.stringify(KNOWN_EVENTS)],
+    [next],
   );
 }
 
@@ -676,6 +1152,17 @@ export async function addPendingFeedback(feedback: PendingFeedback): Promise<voi
     `,
     [feedback.fromId, feedback.fromName, feedback.fromUsername, feedback.kind, feedback.text, feedback.createdAt],
   );
+}
+
+function importedIsoDay(value: string | null, telegramId: number, label: string): string | null {
+  if (!value) {
+    return null;
+  }
+  if (fromIsoDay(value)) {
+    return value;
+  }
+  console.warn(`Импорт: у ${telegramId} дата ${label} «${value}» не разобралась, поле пустое`);
+  return null;
 }
 
 function userFromJson(key: string, value: unknown): UserRecord {
@@ -690,12 +1177,13 @@ function userFromJson(key: string, value: unknown): UserRecord {
   const timestamp = nowIso();
   return {
     telegramId,
-    username: asText(record.username),
+    username: storedUsername(asText(record.username)),
     firstName: asText(record.firstName)?.trim() || 'друг',
     userName: asText(record.userName) ?? '',
     partnerName: asText(record.partnerName) ?? '',
-    enlistmentDate: asText(record.enlistmentDate),
-    demobilizationDate: asText(record.demobilizationDate),
+    enlistmentDate: importedIsoDay(asText(record.enlistmentDate), telegramId, 'призыва'),
+    demobilizationDate: importedIsoDay(asText(record.demobilizationDate), telegramId, 'дембеля'),
+    timeZone: normalizeTimeZone(asText(record.timeZone)),
     events: normalizeEvents(record.events),
     createdAt: asText(record.createdAt) ?? timestamp,
     updatedAt: asText(record.updatedAt) ?? timestamp,
@@ -719,6 +1207,9 @@ function chatFromJson(key: string, value: unknown): ChatRecord {
   return normalizeChat({
     chatId,
     title: asText(record.title) ?? '',
+    botPresent: typeof record.botPresent === 'boolean' ? record.botPresent : true,
+    addedAt: asText(record.addedAt) ?? (record.botPresent === false ? null : asText(record.createdAt) ?? timestamp),
+    removedAt: asText(record.removedAt) ?? (record.botPresent === false ? asText(record.updatedAt) : null),
     mode: normalizeMode(record.mode),
     customDays: typeof record.customDays === 'number' && Number.isFinite(record.customDays) ? Math.trunc(record.customDays) : 14,
     digestHour,
@@ -743,6 +1234,7 @@ function feedbackFromJson(value: unknown, index: number): PendingFeedback {
     throw new Error(`В store.json у отзыва ${index} нет fromId`);
   }
   return {
+    id: '0',
     fromId,
     fromName: asText(record.fromName) ?? '',
     fromUsername: asText(record.fromUsername),
@@ -779,7 +1271,7 @@ export async function importJsonStore(raw: unknown): Promise<ImportResult> {
       await writeUser(client, user);
     }
     for (const chat of chats) {
-      await insertChat(client, chat);
+      await insertChat(client, chat, true);
     }
     for (const item of feedback) {
       await client.query(

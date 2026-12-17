@@ -1,0 +1,53 @@
+import type { Context, SessionFlavor } from 'grammy';
+
+import type { FeedbackKind, UserRecord } from './store';
+
+export type Step =
+  | 'none'
+  | 'enlistment'
+  | 'demobilization'
+  | 'feedback_text'
+  | 'event_pick'
+  | 'event_custom'
+  | 'event_date'
+  | 'event_delete'
+  | 'names'
+  | 'service_dates'
+  | 'timezone';
+
+export type TimezoneSource = 'registration' | 'settings';
+
+export interface SessionData {
+  step: Step;
+  feedbackKind?: FeedbackKind;
+  pendingEventName?: string;
+  pendingEnlistment?: string;
+  deleteMessageIds?: number[];
+  /** После «Проверить подписку»: даты, пояс, затем имена */
+  subOnboarding?: boolean;
+  timezoneSource?: TimezoneSource;
+}
+
+export type BotContext = Context & SessionFlavor<SessionData>;
+
+export function emptySession(): SessionData {
+  return { step: 'none' };
+}
+
+export function displayName(ctx: BotContext): string {
+  return ctx.from?.first_name?.trim() || 'друг';
+}
+
+export function resetStep(ctx: BotContext): void {
+  ctx.session.step = 'none';
+  ctx.session.feedbackKind = undefined;
+  ctx.session.pendingEventName = undefined;
+  ctx.session.pendingEnlistment = undefined;
+  ctx.session.deleteMessageIds = undefined;
+  ctx.session.subOnboarding = undefined;
+  ctx.session.timezoneSource = undefined;
+}
+
+export function needsNames(user: UserRecord): boolean {
+  return !user.userName?.trim() || !user.partnerName?.trim();
+}
