@@ -1,0 +1,52 @@
+.ring-wrap {
+  position: relative;
+  margin: 8px auto 0;
+}
+
+.ring-segments-empty path {
+  fill: var(--overlay-muted);
+}
+
+.ring-segments-filled path {
+  fill: var(--text-accent);
+}
+
+.ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  padding: 48px;
+}
+
+.ring-center-primary {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 400;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.ring-center-secondary {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+
+.ring-center-unit {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: lowercase;
+}
+
+@media (min-width: 1024px) {
+  .ring-center-primary {
+    font-size: 48px;
+  }
+}

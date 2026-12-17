@@ -1,0 +1,321 @@
+.desktop-sidebar {
+  display: none;
+}
+
+.desktop-page-head {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .desktop-sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    border-right: 1px solid var(--overlay-border);
+    background: color-mix(in srgb, var(--bg-start) 70%, var(--overlay-fill));
+    backdrop-filter: blur(18px);
+  }
+
+  .desktop-sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 28px 24px 8px;
+  }
+
+  .desktop-sidebar-mark {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: var(--card-radius);
+    background: var(--text-accent);
+    color: var(--text-inverse);
+    font-family: var(--font-display);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  .desktop-sidebar-title {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  .desktop-sidebar-kicker {
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-card {
+    margin: 20px 16px 0;
+    padding: 14px 16px;
+  }
+
+  .desktop-sidebar-greet {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-name {
+    margin-top: 2px;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .desktop-sidebar-pct {
+    margin-top: 10px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .desktop-sidebar-pct-value {
+    font-family: var(--font-display);
+    font-size: 22px;
+    line-height: 1;
+    color: var(--text-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .desktop-sidebar-pct-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-bar {
+    margin-top: 8px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: var(--card-radius);
+    background: var(--overlay-muted);
+  }
+
+  .desktop-sidebar-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--text-accent);
+  }
+
+  .desktop-sidebar-dates {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .desktop-sidebar-date {
+    padding: 8px 10px;
+    border-radius: var(--card-radius);
+    background: color-mix(in srgb, var(--overlay-fill) 70%, transparent);
+    border: 1px solid var(--overlay-border);
+  }
+
+  .desktop-sidebar-date-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-date-value {
+    margin-top: 2px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .desktop-sidebar-meta {
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-meta b {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .desktop-sidebar-nav {
+    flex: 1;
+    overflow: auto;
+    padding: 24px 16px 12px;
+  }
+
+  .desktop-sidebar-section {
+    margin: 0 8px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-section + .desktop-nav-btn {
+    margin-top: 0;
+  }
+
+  .desktop-nav-btn {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+    padding: 11px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--card-radius);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 15px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .desktop-nav-btn:hover {
+    background: var(--overlay-fill);
+    color: var(--text-primary);
+  }
+
+  .desktop-nav-btn-active {
+    background: color-mix(in srgb, var(--text-accent) 12%, transparent);
+    border-color: color-mix(in srgb, var(--text-accent) 28%, transparent);
+    color: var(--text-accent);
+    box-shadow: inset 3px 0 0 var(--text-accent);
+  }
+
+  .desktop-nav-kbd {
+    margin-left: auto;
+    min-width: 1.35rem;
+    padding: 0 0.28rem;
+    border: 1px solid var(--overlay-border);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.35rem;
+    text-align: center;
+    color: var(--text-secondary);
+    opacity: 0;
+  }
+
+  .desktop-nav-btn:hover .desktop-nav-kbd,
+  .desktop-nav-btn-active .desktop-nav-kbd {
+    opacity: 0.8;
+  }
+
+  .desktop-sidebar-footer {
+    padding: 16px 24px 20px;
+    border-top: 1px solid var(--overlay-border);
+  }
+
+  .desktop-sidebar-clock {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .desktop-sidebar-time {
+    font-variant-numeric: tabular-nums;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .desktop-sidebar-secs {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .desktop-sidebar-day {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: capitalize;
+  }
+
+  .desktop-sidebar-hint {
+    margin-top: 6px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-secondary);
+  }
+
+  .desktop-page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 36px var(--screen-padding) 8px;
+  }
+
+  .desktop-page-kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--text-accent);
+  }
+
+  .desktop-page-title {
+    margin: 0;
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .desktop-page-sub {
+    margin: 8px 0 0;
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  .desktop-page-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .desktop-chip {
+    padding: 8px 12px;
+    border: 1px solid var(--overlay-border);
+    border-radius: var(--card-radius);
+    background: var(--overlay-fill);
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .desktop-chip b {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .desktop-chip-accent b {
+    color: var(--text-accent);
+  }
+}

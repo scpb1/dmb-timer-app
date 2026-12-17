@@ -1,0 +1,93 @@
+.install-promo {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: var(--card-radius);
+  border: 1px solid var(--overlay-border);
+  background: color-mix(in srgb, var(--overlay-fill) 88%, transparent);
+}
+
+.install-promo-block + .install-promo-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--overlay-muted);
+}
+
+.install-promo-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.install-promo-body,
+.install-promo-hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.install-promo-hint {
+  margin-top: 10px;
+}
+
+.install-promo-subtitle {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.install-promo-btn {
+  margin-top: 12px;
+  width: 100%;
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--card-radius);
+  background: var(--text-primary);
+  color: var(--text-inverse);
+  cursor: pointer;
+}
+
+.install-promo-links {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 1024px) {
+  .install-promo-links {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .install-promo-link {
+    flex: 1;
+    min-width: 140px;
+  }
+}
+
+.install-promo-link {
+  display: block;
+  text-align: center;
+  padding: 11px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text-primary);
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--card-radius);
+  background: var(--overlay-fill);
+}
+
+.install-promo-dismiss {
+  margin-top: 12px;
+  width: 100%;
+  padding: 8px;
+  font-size: 13px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-decoration: underline;
+}

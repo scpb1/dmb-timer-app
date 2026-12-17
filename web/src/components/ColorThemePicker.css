@@ -1,0 +1,44 @@
+.theme-picker {
+  margin: 8px 0 16px;
+}
+
+.theme-group-title {
+  margin: 12px 0 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+
+@media (min-width: 1024px) {
+  .theme-grid {
+    grid-template-columns: repeat(10, 1fr);
+  }
+}
+
+.theme-swatch-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.theme-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--card-radius);
+  border-style: solid;
+}
+
+.theme-swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}

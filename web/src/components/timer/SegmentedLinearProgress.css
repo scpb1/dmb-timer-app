@@ -1,0 +1,47 @@
+.linear-timer {
+  margin: 16px 0 8px;
+}
+
+.linear-center {
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.linear-value {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.linear-unit {
+  display: block;
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.linear-percent {
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.linear-track {
+  display: flex;
+  gap: 2px;
+  height: 24px;
+  width: 100%;
+}
+
+.linear-segment {
+  flex: 1 1 0;
+  min-width: 1.5px;
+  border-radius: 1px;
+  background: var(--overlay-muted);
+}
+
+.linear-segment-filled {
+  background: var(--text-accent);
+}

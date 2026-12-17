@@ -1,0 +1,427 @@
+:root {
+  --screen-padding: 20px;
+  --screen-header-height: 56px;
+  --page-tabs-margin-top: 4px;
+  --page-tabs-margin-bottom: 12px;
+  --card-radius: 4px;
+  --phone-column-max: 420px;
+  --bottom-tabs-height: 56px;
+  --desktop-sidebar-width: 288px;
+  --desktop-content-max: 1120px;
+  --font-sans: 'dmb-timer-sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'BlackOpsOne-Regular', 'dmb-timer-sans', system-ui, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-primary) 28%, transparent) transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-synthesis: none;
+  color: var(--text-primary);
+  background: linear-gradient(
+    165deg,
+    var(--bg-start) 0%,
+    var(--bg-mid) 45%,
+    var(--bg-end) 100%
+  );
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text-accent);
+  outline-offset: 2px;
+}
+
+.app-shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.app-column {
+  width: 100%;
+  max-width: var(--phone-column-max);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.app-stage {
+  width: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 769px) {
+  .app-column {
+    margin: 0 auto;
+  }
+}
+
+.screen-main {
+  flex: 1;
+  padding: 0 var(--screen-padding) calc(var(--bottom-tabs-height) + 16px);
+  overflow: auto;
+}
+
+.screen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  background: linear-gradient(
+    165deg,
+    var(--bg-start) 0%,
+    var(--bg-mid) 45%,
+    var(--bg-end) 100%
+  );
+}
+
+.screen-overlay .app-column {
+  max-width: min(100%, var(--phone-column-max));
+}
+
+.field-label {
+  display: block;
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.field-input {
+  width: 100%;
+  padding: 12px 14px;
+  font-size: 16px;
+  border: 1px solid var(--input-border);
+  border-radius: var(--card-radius);
+  background: var(--overlay-fill);
+  color: var(--text-primary);
+}
+
+.field-input::placeholder {
+  color: var(--input-placeholder);
+}
+
+.btn-primary {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px 16px;
+  font-size: 17px;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--card-radius);
+  background: var(--text-accent);
+  color: var(--text-inverse);
+  cursor: pointer;
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chip {
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: var(--card-radius);
+  border: 1px solid var(--overlay-border);
+  background: var(--overlay-fill);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.hint,
+.stat-card-detail,
+.holiday-date,
+.desktop-sidebar-greet,
+.desktop-page-sub,
+.desktop-sidebar-hint {
+  font-weight: 300;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 16px;
+  line-height: 1.45;
+}
+
+.card {
+  border-radius: var(--card-radius);
+  border: 1px solid var(--overlay-border);
+  background: var(--overlay-fill);
+  padding: 14px 16px;
+}
+
+.stat-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.stat-card {
+  border-radius: var(--card-radius);
+  border: 1px solid var(--overlay-border);
+  background: var(--overlay-fill);
+  padding: 12px 14px;
+}
+
+.stat-card-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-transform: lowercase;
+  margin-bottom: 4px;
+}
+
+.stat-card-value {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-card-unit {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.stat-card-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.timer-title {
+  text-align: center;
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.timer-center-toggle {
+  text-align: center;
+  margin-top: 6px;
+}
+
+.holiday-year {
+  margin-bottom: 20px;
+}
+
+.holiday-year-title {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.holiday-year-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.start-title {
+  margin: 0 0 8px;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.holiday-name {
+  font-weight: 700;
+}
+
+.holiday-date {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+@media (min-width: 1024px) {
+  .app-shell-ready {
+    display: grid;
+    grid-template-columns: var(--desktop-sidebar-width) minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 100dvh;
+  }
+
+  .app-shell-setup {
+    justify-content: center;
+  }
+
+  .app-shell-setup .app-column {
+    max-width: 480px;
+    padding: 40px 0 64px;
+  }
+
+  .app-stage {
+    position: relative;
+    min-height: 100dvh;
+  }
+
+  .app-stage > .app-column {
+    max-width: var(--desktop-content-max);
+    width: 100%;
+    margin: 0 auto;
+    min-height: 100dvh;
+  }
+
+  .mobile-chrome {
+    display: none;
+  }
+
+  .screen-main {
+    padding: 12px var(--screen-padding) 48px;
+  }
+
+  .screen-overlay {
+    left: var(--desktop-sidebar-width);
+    animation: overlay-in 0.28s ease both;
+  }
+
+  .screen-overlay .app-column {
+    max-width: min(100%, 720px);
+    width: 100%;
+  }
+
+  .screen-overlay .screen-main {
+    padding-bottom: 40px;
+  }
+
+  .timer-hero {
+    display: grid;
+    grid-template-columns: minmax(280px, 0.92fr) minmax(280px, 1.08fr);
+    gap: 36px 40px;
+    align-items: center;
+  }
+
+  .timer-hero-visual {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .start-title {
+    font-size: 28px;
+  }
+
+  .timer-screen-linear .timer-hero {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .timer-screen-linear .timer-hero-visual {
+    grid-column: 1 / -1;
+  }
+
+  .timer-hero-aside {
+    min-width: 0;
+  }
+
+  .timer-hero-aside .stat-pair {
+    margin-top: 0;
+  }
+
+  .timer-hero-aside .upcoming-card {
+    margin-top: 16px;
+  }
+
+  .holiday-year-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card,
+  .stat-card,
+  .chip,
+  .install-promo {
+    transition:
+      transform 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  .card:hover,
+  .stat-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--text-accent) 35%, var(--overlay-border));
+    box-shadow: 0 10px 28px -18px color-mix(in srgb, var(--text-primary) 55%, transparent);
+  }
+
+  .chip:hover {
+    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--text-accent) 40%, var(--overlay-border));
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

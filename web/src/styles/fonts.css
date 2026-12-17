@@ -1,0 +1,55 @@
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans-Light.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans-Bold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'dmb-timer-sans';
+  src: url('../../../assets/fonts/dmb-timer-sans-Bold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BlackOpsOne-Regular';
+  src: url('../../../assets/fonts/BlackOpsOne-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

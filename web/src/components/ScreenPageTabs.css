@@ -1,0 +1,25 @@
+.screen-page-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 0 var(--screen-padding);
+  margin-top: var(--page-tabs-margin-top);
+  margin-bottom: var(--page-tabs-margin-bottom);
+}
+
+.screen-page-tab {
+  flex: 1;
+  padding: 10px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  border: 1px solid var(--overlay-border);
+  border-radius: var(--card-radius);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.screen-page-tab-active {
+  background: var(--overlay-fill);
+  color: var(--text-primary);
+  border-color: var(--overlay-muted);
+}
