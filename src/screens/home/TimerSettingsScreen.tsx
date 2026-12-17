@@ -4,11 +4,9 @@ import {
   Dimensions,
   Text,
   View,
-  Pressable,
 } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
 import type { StackScreenProps } from '@react-navigation/stack';
 import { ScrollView } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
@@ -24,6 +22,7 @@ import {
   rescheduleAppNotifications,
 } from '@/services/holidayNotifications';
 import { ScreenBackground } from '@/components/common/ScreenBackground';
+import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { ScrollRail } from '@/components/common/ScrollRail';
 import { TimerStickerSheet } from '@/components/timer/TimerStickerSheet';
 import type { HomeStackParamList } from '@/types/navigation';
@@ -55,8 +54,7 @@ import { logger } from '@/utils/logger';
 import { clearProfileSnapshot, useProfile } from '@/hooks/useProfile';
 import { isViewShotAvailable } from '@/utils/nativeAvailability';
 import { shareTimerImage } from '@/utils/shareTimerImage';
-import { getEventGlyph, getHolidayGlyph } from '@/utils/eventGlyphs';
-import { shouldOmitDemobilizationCountdown } from '@/utils/timerUpcoming';
+import { shouldOmitDemobilizationCountdown, upcomingItemGlyph } from '@/utils/timerUpcoming';
 
 type Props = StackScreenProps<HomeStackParamList, 'TimerSettings'>;
 
@@ -330,21 +328,7 @@ export function TimerSettingsScreen({ navigation }: Props) {
     <View style={styles.root}>
       <ScreenBackground />
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Назад"
-          >
-            <Feather name="chevron-left" size={28} color={theme.text.primary} />
-          </Pressable>
-          <Text style={[styles.headerTitle, { color: theme.text.primary }]}>
-            Настройки таймера
-          </Text>
-          <View style={styles.headerSpacer} />
-        </View>
+        <ScreenHeader title="Настройки таймера" onBack={() => navigation.goBack()} />
 
         <View style={styles.scrollWrap}>
           <ScrollView
@@ -439,13 +423,7 @@ export function TimerSettingsScreen({ navigation }: Props) {
             <TimerStickerSheet
               includeEvent={stickerExport === 'withEvent'}
               item={timerUpcoming.item}
-              glyph={
-                timerUpcoming.item
-                  ? timerUpcoming.item.kind === 'event'
-                    ? getEventGlyph(timerUpcoming.item.event)
-                    : getHolidayGlyph(timerUpcoming.item.holiday)
-                  : null
-              }
+              glyph={upcomingItemGlyph(timerUpcoming.item)}
               omitDemobilizationCountdown={shouldOmitDemobilizationCountdown(
                 settings.timerType,
                 settings.progressBarMode,

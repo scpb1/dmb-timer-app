@@ -8,25 +8,33 @@ export interface ImageSize {
 
 const sizeCache = new Map<string, ImageSize>();
 
-export function useImageSize(uri: string | null | undefined): ImageSize | null {
-  const [size, setSize] = useState<ImageSize | null>(() =>
-    uri ? (sizeCache.get(uri) ?? null) : null,
-  );
+interface ImageSizeState {
+  size: ImageSize | null;
+  failed: boolean;
+}
+
+export function useImageSizeState(uri: string | null | undefined): ImageSizeState {
+  const [state, setState] = useState<ImageSizeState>(() => {
+    const cached = uri ? sizeCache.get(uri) : undefined;
+    return cached ? { size: cached, failed: false } : { size: null, failed: false };
+  });
 
   useEffect(() => {
     if (!uri) {
-      setSize(null);
+      setState((prev) => (prev.size == null && !prev.failed ? prev : { size: null, failed: false }));
       return;
     }
 
     const cached = sizeCache.get(uri);
     if (cached) {
-      setSize(cached);
+      setState((prev) =>
+        prev.size === cached && !prev.failed ? prev : { size: cached, failed: false },
+      );
       return;
     }
 
     let cancelled = false;
-    setSize(null);
+    setState({ size: null, failed: false });
     Image.getSize(
       uri,
       (width, height) => {
@@ -35,11 +43,11 @@ export function useImageSize(uri: string | null | undefined): ImageSize | null {
         }
         const next = { width, height };
         sizeCache.set(uri, next);
-        setSize(next);
+        setState({ size: next, failed: false });
       },
       () => {
         if (!cancelled) {
-          setSize(null);
+          setState({ size: null, failed: true });
         }
       },
     );
@@ -49,5 +57,9 @@ export function useImageSize(uri: string | null | undefined): ImageSize | null {
     };
   }, [uri]);
 
-  return size;
+  return state;
+}
+
+export function useImageSize(uri: string | null | undefined): ImageSize | null {
+  return useImageSizeState(uri).size;
 }

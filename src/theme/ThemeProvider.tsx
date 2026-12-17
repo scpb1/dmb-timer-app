@@ -21,15 +21,21 @@ const fallbackTheme = getColorTheme(DEFAULT_LIGHT_THEME_ID);
 export function ThemeProvider({
   children,
   initialThemeId = DEFAULT_LIGHT_THEME_ID,
+  statusBar = true,
 }: {
   children: ReactNode;
   /** Уже прочитанный из базы id. Первый кадр рисуется с ним, без вспышки темы по умолчанию. */
   initialThemeId?: ColorThemeId;
+  /** Вложенный просмотр чужой темы не должен перекрашивать строку состояния. */
+  statusBar?: boolean;
 }) {
   const [themeId, setThemeId] = useState<ColorThemeId>(initialThemeId);
 
   const setColorTheme = useCallback(async (id: ColorThemeId) => {
     setThemeId(id);
+    if (!statusBar) {
+      return;
+    }
     try {
       await setConfig(CONFIG_KEYS.COLOR_THEME_ID, id);
       const { refreshHomeWidgets } = require('@/utils/timerWidget') as typeof import('@/utils/timerWidget');
@@ -37,7 +43,7 @@ export function ThemeProvider({
     } catch (error) {
       logger.error('Не удалось сохранить цветовую тему', error);
     }
-  }, []);
+  }, [statusBar]);
 
   const theme = getColorTheme(themeId);
   const value = useMemo(
@@ -52,7 +58,7 @@ export function ThemeProvider({
 
   return (
     <ColorThemeContext.Provider value={value}>
-      <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
+      {statusBar ? <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} /> : null}
       {children}
     </ColorThemeContext.Provider>
   );

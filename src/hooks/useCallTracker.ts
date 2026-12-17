@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { formatISO } from 'date-fns';
 import * as Crypto from 'expo-crypto';
 
@@ -10,7 +10,7 @@ import {
   type TrackerMood,
 } from '@/types/trackers';
 import { createConfigJsonStore } from '@/services/configJsonStore';
-import { useUndoableDelete } from '@/hooks/useUndoableDelete';
+import { useStoredEntryList } from '@/hooks/useStoredEntryList';
 import { logger } from '@/utils/logger';
 import { deleteTrackerFile, saveCallAudio } from '@/utils/trackerMedia';
 import { parseCallsStorage, serializeCallsStorage } from '@/utils/trackerStorage';
@@ -49,49 +49,25 @@ const callsStore = createConfigJsonStore<CallsStorage>({
 
 /** Загружает и управляет записями звонков */
 export function useCallTracker(options?: { enabled?: boolean }): UseCallTrackerResult {
-  const enabled = options?.enabled !== false;
-  const [isLoading, setIsLoading] = useState(true);
-  const [entries, setEntries] = useState<CallEntry[]>([]);
   const storageRef = useRef<CallsStorage>(DEFAULT_CALLS_STORAGE);
-
-  const applyStorage = useCallback((storage: CallsStorage) => {
-    storageRef.current = storage;
-    setEntries(storage.entries);
-  }, []);
-
   const {
-    pending: pendingDeletion,
-    commitCurrent: commitPendingDelete,
-    schedule: scheduleUndo,
-    undo: undoDelete,
-  } = useUndoableDelete<PendingDeletion>({
-    onCommit: async (pending) => {
-      await deleteTrackerFile(pending.entry.audioUri);
-    },
-    onRestore: async (pending) => {
-      await callsStore.save(pending.storageSnapshot);
-      applyStorage(pending.storageSnapshot);
+    isLoading,
+    entries,
+    applyStorage,
+    pendingDeletion,
+    reload,
+    deleteEntry,
+    undoDelete,
+  } = useStoredEntryList<CallEntry, CallsStorage>({
+    store: callsStore,
+    storageRef,
+    enabled: options?.enabled,
+    loadError: 'Ошибка загрузки звонков',
+    deleteError: 'Ошибка удаления звонка',
+    releaseEntry: async (entry) => {
+      await deleteTrackerFile(entry.audioUri);
     },
   });
-
-  const reload = useCallback(async () => {
-    try {
-      const { stored } = await callsStore.load();
-      applyStorage(stored);
-    } catch (error) {
-      logger.error('Ошибка загрузки звонков', error);
-      setEntries([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [applyStorage]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    void reload();
-  }, [enabled, reload]);
 
   const addEntry = useCallback(async (date: string, input: CallEntryInput): Promise<boolean> => {
     try {
@@ -173,28 +149,6 @@ export function useCallTracker(options?: { enabled?: boolean }): UseCallTrackerR
       return false;
     }
   }, [applyStorage]);
-
-  const deleteEntry = useCallback(async (id: string) => {
-    try {
-      await commitPendingDelete();
-
-      const target = storageRef.current.entries.find((entry) => entry.id === id);
-      if (!target) {
-        return;
-      }
-
-      const snapshot = storageRef.current;
-      const nextStorage: CallsStorage = {
-        entries: snapshot.entries.filter((entry) => entry.id !== id),
-      };
-
-      await callsStore.save(nextStorage);
-      applyStorage(nextStorage);
-      await scheduleUndo({ entry: target, storageSnapshot: snapshot });
-    } catch (error) {
-      logger.error('Ошибка удаления звонка', error);
-    }
-  }, [applyStorage, commitPendingDelete, scheduleUndo]);
 
   return {
     isLoading,

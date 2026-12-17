@@ -6,12 +6,14 @@ import {
   Pressable,
   StyleSheet,
   View,
+  type GestureResponderEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import type { StackScreenProps } from '@react-navigation/stack';
 
+import { ContextMenu, contextMenuAnchor, type ContextMenuAnchor } from '@/components/common/ContextMenu';
 import { TimerUpcomingCard } from '@/components/timer/TimerUpcomingCard';
 import { TimerLiveStatCards } from '@/components/timer/TimerLiveStatCards';
 import { TimerSwitcher } from '@/components/timer/TimerSwitcher';
@@ -36,10 +38,10 @@ import {
   getFrameDisplayValues,
   getLinearDisplayValues,
 } from '@/utils/timerCalculations';
-import { getEventGlyph, getHolidayGlyph } from '@/utils/eventGlyphs';
 import {
   formatTimerVizUpcomingHeadline,
   shouldOmitDemobilizationCountdown,
+  upcomingItemGlyph,
 } from '@/utils/timerUpcoming';
 import { buildDefaultEventsChecklistItems } from '@/utils/eventsTimeline';
 import { shareTimerImage } from '@/utils/shareTimerImage';
@@ -47,12 +49,23 @@ import { incrementTimerVisitCount } from '@/utils/timerVisitCount';
 import { isViewShotAvailable } from '@/utils/nativeAvailability';
 import { HomeScreenOverlays } from '@/screens/home/HomeScreenOverlays';
 import { HomeTimerStage } from '@/screens/home/HomeTimerStage';
-import { useAppTheme } from '@/theme';
+import {
+  buildHomeContextMenu,
+  resolveHomeContextMenuSelection,
+  type TimerContextMenuKind,
+} from '@/screens/home/homeContextMenu';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import { getBackgroundScrimColor } from '@/utils/timerBackground';
+import { shareCaptureDelay, wait } from '@/utils/wait';
 
 type Props = StackScreenProps<HomeStackParamList, 'HomeMain'> & {
   onResetToOnboarding: () => void;
+};
+
+type TimerContextMenuState = {
+  kind: TimerContextMenuKind;
+  anchor: ContextMenuAnchor;
 };
 
 export function HomeScreen({ navigation }: Props) {
@@ -81,14 +94,23 @@ export function HomeScreen({ navigation }: Props) {
   const timerUpcoming = useTimerUpcoming(settings);
   const reloadUpcoming = timerUpcoming.reload;
 
+  const [contextMenu, setContextMenu] = useState<TimerContextMenuState | null>(null);
+
   useFocusEffect(
     useCallback(() => {
       reload();
       void reloadUpcoming();
       void incrementTimerVisitCount();
       void warmProfileSnapshot();
+      return () => setContextMenu(null);
     }, [reload, reloadUpcoming]),
   );
+
+  const openContextMenu = useCallback((kind: TimerContextMenuKind, event: GestureResponderEvent) => {
+    setContextMenu({ kind, anchor: contextMenuAnchor(event) });
+  }, []);
+
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
   const [showStats, setShowStats] = useState(true);
   const [timerModalVisible, setTimerModalVisible] = useState(false);
@@ -106,6 +128,53 @@ export function HomeScreen({ navigation }: Props) {
 
   const theme = useAppTheme();
   const statCardMode = settings.statCardMode ?? DEFAULT_TIMER_SETTINGS.statCardMode;
+  const contextMenuModel = useMemo(() => {
+    if (!contextMenu) {
+      return null;
+    }
+    return buildHomeContextMenu(
+      contextMenu.kind,
+      {
+        timerType: settings.timerType,
+        progressBarMode: settings.progressBarMode,
+        statCardMode,
+        timerUpcomingPreview: settings.timerUpcomingPreview,
+        timerUpcomingPinnedRef: settings.timerUpcomingPinnedRef ?? null,
+      },
+      timerUpcoming.pinOptions,
+    );
+  }, [
+    contextMenu,
+    settings.progressBarMode,
+    settings.timerType,
+    settings.timerUpcomingPinnedRef,
+    settings.timerUpcomingPreview,
+    statCardMode,
+    timerUpcoming.pinOptions,
+  ]);
+
+  const handleContextMenuSelect = (id: string) => {
+    if (!contextMenu) {
+      return;
+    }
+    const result = resolveHomeContextMenuSelection(
+      contextMenu.kind,
+      id,
+      contextMenu.anchor,
+      timerUpcoming.pinOptions,
+      settings.timerUpcomingPinnedRef,
+    );
+    if (result.type === 'close') {
+      closeContextMenu();
+      return;
+    }
+    void updateSettings(result.patch);
+    if (result.type === 'open-pinned') {
+      setContextMenu({ kind: 'pinned', anchor: result.anchor });
+      return;
+    }
+    closeContextMenu();
+  };
   const hasPhotoBackground = Boolean(settings.backgroundImageUri);
   const foregroundColor = hasPhotoBackground ? '#F2F0EC' : theme.text.primary;
   const phase = progress?.phase ?? 'active';
@@ -130,15 +199,10 @@ export function HomeScreen({ navigation }: Props) {
     !isMilestonesTimer &&
     settings.timerUpcomingPreview !== 'off' &&
     timerUpcoming.item != null;
-  const frameUpcoming = timerUpcoming.frameItem;
-  const upcomingGlyphFor = (upcoming: typeof timerUpcoming.item) =>
-    upcoming
-      ? upcoming.kind === 'event'
-        ? getEventGlyph(upcoming.event)
-        : getHolidayGlyph(upcoming.holiday)
-      : null;
-  const upcomingGlyph = upcomingGlyphFor(timerUpcoming.item);
-  const frameUpcomingGlyph = upcomingGlyphFor(frameUpcoming);
+  const frameUpcoming =
+    settings.timerUpcomingPreview === 'off' ? null : timerUpcoming.frameItem;
+  const upcomingGlyph = upcomingItemGlyph(timerUpcoming.item);
+  const frameUpcomingGlyph = upcomingItemGlyph(frameUpcoming);
   const omitDemobilizationCountdown = shouldOmitDemobilizationCountdown(
     settings.timerType,
     settings.progressBarMode,
@@ -149,12 +213,13 @@ export function HomeScreen({ navigation }: Props) {
     if (!isVizTimer || settings.timerUpcomingPreview === 'off' || !timerUpcoming.item) {
       return null;
     }
-    const headlineAt = new Date(headlineClock ? Date.now() : Date.now());
     return formatTimerVizUpcomingHeadline(
       timerUpcoming.item,
-      headlineAt,
+      new Date(),
       omitDemobilizationCountdown,
     );
+    // headlineClock сбрасывает кэш, когда сменились фаза или календарный день.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     headlineClock,
     isVizTimer,
@@ -187,9 +252,7 @@ export function HomeScreen({ navigation }: Props) {
     setArmyChecklistShowDates(showDates);
     setIsSharingArmyChecklist(true);
     try {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, hasPhotoBackground ? 420 : 220);
-      });
+      await wait(shareCaptureDelay(hasPhotoBackground));
       await shareTimerImage(armyChecklistShareRef, {
         alertTitle: 'Чеклист армейских событий',
         alertMessage: 'Сохранить в галерею или отправить',
@@ -241,9 +304,7 @@ export function HomeScreen({ navigation }: Props) {
 
     setIsSharing(true);
     try {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, hasPhotoBackground ? 420 : 220);
-      });
+      await wait(shareCaptureDelay(hasPhotoBackground));
       await shareTimerImage(shareRef);
     } finally {
       setIsSharing(false);
@@ -285,26 +346,40 @@ export function HomeScreen({ navigation }: Props) {
 
   const upcomingCard =
     showUpcomingCard && timerUpcoming.item && upcomingGlyph ? (
-      <TimerUpcomingCard
-        item={timerUpcoming.item}
-        glyph={upcomingGlyph}
-        photoBackground={hasPhotoBackground}
-        showBorder={showPhotoUpcomingBorder}
-        omitDemobilizationCountdown={omitDemobilizationCountdown}
-      />
+      <Pressable
+        style={styles.menuTrigger}
+        onPress={(event) => openContextMenu('upcoming', event)}
+        accessibilityRole="button"
+        accessibilityLabel="Событие на таймере"
+      >
+        <TimerUpcomingCard
+          item={timerUpcoming.item}
+          glyph={upcomingGlyph}
+          photoBackground={hasPhotoBackground}
+          showBorder={showPhotoUpcomingBorder}
+          omitDemobilizationCountdown={omitDemobilizationCountdown}
+        />
+      </Pressable>
     ) : null;
 
   const statCards = showStatCards ? (
-    <TimerLiveStatCards
-      startDate={activeTimer?.startDate ?? null}
-      endDate={activeTimer?.endDate ?? null}
-      progress={progress}
-      phase={phase}
-      statCardMode={statCardMode}
-      timerKind={activeTimer?.kind ?? 'service'}
-      photoBackground={hasPhotoBackground}
-      showBorder={showPhotoStatBorder}
-    />
+    <Pressable
+      style={styles.menuTrigger}
+      onPress={(event) => openContextMenu('statCard', event)}
+      accessibilityRole="button"
+      accessibilityLabel="Режим плашек"
+    >
+      <TimerLiveStatCards
+        startDate={activeTimer?.startDate ?? null}
+        endDate={activeTimer?.endDate ?? null}
+        progress={progress}
+        phase={phase}
+        statCardMode={statCardMode}
+        timerKind={activeTimer?.kind ?? 'service'}
+        photoBackground={hasPhotoBackground}
+        showBorder={showPhotoStatBorder}
+      />
+    </Pressable>
   ) : null;
 
   const upcomingAndStatCards =
@@ -343,11 +418,6 @@ export function HomeScreen({ navigation }: Props) {
       )}
 
       <SafeAreaView style={styles.container} edges={['top']}>
-        {databaseProfile === 'sandbox' ? (
-          <View style={styles.sandboxBannerWrap}>
-            <SandboxModeBanner />
-          </View>
-        ) : null}
         <View style={styles.topBar}>
           <View style={styles.topBarCenter} pointerEvents="box-none">
             <TimerSwitcher
@@ -426,6 +496,11 @@ export function HomeScreen({ navigation }: Props) {
             </View>
           ) : null}
         </View>
+        {databaseProfile === 'sandbox' ? (
+          <View style={styles.sandboxBannerWrap}>
+            <SandboxModeBanner />
+          </View>
+        ) : null}
 
         <HomeTimerStage
           styles={styles}
@@ -457,6 +532,9 @@ export function HomeScreen({ navigation }: Props) {
           onCenterDisplayChange={(nextDisplay) => updateSettings({ centerDisplay: nextDisplay })}
           onDownloadArmyChecklist={handleDownloadArmyChecklist}
           onOpenSummary={() => setSummaryVisible(true)}
+          onTimerTypePress={(event) => openContextMenu('timerType', event)}
+          onProgressModePress={(event) => openContextMenu('progress', event)}
+          onUpcomingPress={(event) => openContextMenu('upcoming', event)}
         />
       </SafeAreaView>
 
@@ -516,6 +594,17 @@ export function HomeScreen({ navigation }: Props) {
         timelineDefaultListEventIds={timerUpcoming.defaultListEventIds}
         timelineUpcoming={timerUpcoming.item}
       />
+      {contextMenu && contextMenuModel ? (
+        <ContextMenu
+          key={contextMenu.kind}
+          visible
+          anchor={contextMenu.anchor}
+          items={contextMenuModel.items}
+          scrollable={contextMenuModel.scrollable}
+          onSelect={handleContextMenuSelect}
+          onClose={closeContextMenu}
+        />
+      ) : null}
     </View>
   );
 }
@@ -537,8 +626,8 @@ const styles = StyleSheet.create({
     paddingBottom: 96,
   },
   sandboxBannerWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
+    paddingHorizontal: layout.screenPadding,
+    marginBottom: 8,
   },
   loader: {
     flex: 1,
@@ -546,12 +635,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   topBar: {
+    height: layout.screenHeaderHeight,
+    paddingHorizontal: layout.screenPadding,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    minHeight: 48,
   },
   topBarCenter: {
     ...StyleSheet.absoluteFillObject,
@@ -601,6 +689,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     flexShrink: 0,
     gap: 16,
+  },
+  menuTrigger: {
+    alignSelf: 'stretch',
   },
   summaryButton: {
     width: '100%',

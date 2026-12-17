@@ -17,6 +17,7 @@ import { EventFormModal } from '@/components/events/EventFormModal';
 import { HolidayFormModal } from '@/components/events/HolidayFormModal';
 import { UndoSnackbar } from '@/components/events/UndoSnackbar';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { SegmentedControl } from '@/components/trackers/SegmentedControl';
 import { useEvents } from '@/hooks/useEvents';
 import { useHolidays } from '@/hooks/useHolidays';
@@ -36,8 +37,9 @@ import {
   isServiceBoundaryEvent,
   resolveEventCardStyle,
 } from '@/utils/serviceBoundaryEvents';
+import { cachedHandler } from '@/utils/cachedHandler';
 import { formatHolidayDate, formatHolidayName } from '@/utils/holidayCalculations';
-import { useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 type ListFilter = 'all' | 'events' | 'holidays';
@@ -95,28 +97,31 @@ function eventItemKey(item: ListItem): string {
   return `holiday:${item.holiday.id}:${item.holiday.date.getFullYear()}`;
 }
 
+function dispatchListAction(action: 'edit' | 'delete', item: ListItem): void {
+  if (item.kind === 'event') {
+    if (action === 'edit') {
+      eventListActions.editEvent(item.event);
+      return;
+    }
+    eventListActions.deleteEvent(item.event);
+    return;
+  }
+  if (action === 'edit') {
+    eventListActions.editHoliday(item.holiday);
+    return;
+  }
+  eventListActions.deleteHoliday(item.holiday);
+}
+
 function eventPress(action: 'edit' | 'delete', item: ListItem): () => void {
   const key = `${action}:${eventItemKey(item)}`;
-  let handler = eventPressHandlers.get(key);
-  if (!handler) {
-    handler = () => {
-      const current = eventListItems.get(eventItemKey(item));
-      if (!current) {
-        return;
-      }
-      if (action === 'edit' && current.kind === 'event') {
-        eventListActions.editEvent(current.event);
-      } else if (action === 'delete' && current.kind === 'event') {
-        eventListActions.deleteEvent(current.event);
-      } else if (action === 'edit' && current.kind === 'holiday') {
-        eventListActions.editHoliday(current.holiday);
-      } else if (action === 'delete' && current.kind === 'holiday') {
-        eventListActions.deleteHoliday(current.holiday);
-      }
-    };
-    eventPressHandlers.set(key, handler);
-  }
-  return handler;
+  return cachedHandler(eventPressHandlers, key, () => () => {
+    const current = eventListItems.get(eventItemKey(item));
+    if (!current) {
+      return;
+    }
+    dispatchListAction(action, current);
+  });
 }
 
 const EventListRow = memo(function EventListRow({
@@ -381,25 +386,23 @@ export function EventsScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <ScreenHeader
-            title={eventsTitle}
-            right={
-              <Pressable
-                style={styles.addButton}
-                onPress={openAddMenu}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Добавить событие или праздник"
-              >
-                <Feather name="plus" size={24} color={theme.text.primary} />
-              </Pressable>
-            }
-          />
-          <View style={styles.filterWrap}>
-            <SegmentedControl options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
-          </View>
-        </View>
+        <ScreenHeader
+          title={eventsTitle}
+          right={
+            <Pressable
+              style={styles.addButton}
+              onPress={openAddMenu}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Добавить событие или праздник"
+            >
+              <Feather name="plus" size={24} color={theme.text.primary} />
+            </Pressable>
+          }
+        />
+        <ScreenPageTabs>
+          <SegmentedControl options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
+        </ScreenPageTabs>
 
         {isLoading ? (
           <View style={styles.loader}>
@@ -478,13 +481,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: 96,
   },
-  header: {
-    paddingHorizontal: 20,
-  },
-  filterWrap: {
-    marginTop: 4,
-    marginBottom: 12,
-  },
   addButton: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -511,7 +507,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.screenPadding,
     paddingBottom: 24,
     gap: 10,
   },

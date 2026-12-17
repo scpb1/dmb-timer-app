@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 
 import { ScreenHeader } from '@/components/common/ScreenHeader';
-import { useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface PlaceholderScreenProps {
@@ -63,10 +63,10 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    paddingHorizontal: 20,
     paddingBottom: 96,
   },
   card: {
+    marginHorizontal: layout.screenPadding,
     marginTop: 28,
     padding: 24,
     borderRadius: 4,

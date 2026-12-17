@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { CenterDisplayToggle } from '@/components/timer/CenterDisplayToggle';
 import type { ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import type { LinearDisplayValues } from '@/utils/timerCalculations';
@@ -17,6 +18,12 @@ interface SegmentedLinearProgressProps {
   centerDisplay?: TimerCenterDisplay;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
   photoBackground?: boolean;
+  onTimerTypePress?: ContextMenuPress;
+  onProgressModePress?: ContextMenuPress;
+  /** Виджет: полоса на всю ширину, блок по центру по вертикали. */
+  layout?: 'default' | 'widget';
+  /** Уже известная ширина полосы, чтобы зазоры не прыгали после замера. */
+  trackWidth?: number;
 }
 
 const BAR_HEIGHT = 24;
@@ -47,11 +54,18 @@ export function SegmentedLinearProgress({
   centerDisplay = 'remaining',
   onCenterDisplayChange,
   photoBackground = false,
+  onTimerTypePress,
+  onProgressModePress,
+  layout = 'default',
+  trackWidth: trackWidthProp,
 }: SegmentedLinearProgressProps) {
+  const isWidget = layout === 'widget';
   const count = Math.max(1, segmentCount);
   const filled = Math.min(count, Math.max(0, filledCount));
-  const [trackWidth, setTrackWidth] = useState(0);
+  const [measuredTrackWidth, setMeasuredTrackWidth] = useState(0);
+  const trackWidth = trackWidthProp && trackWidthProp > 0 ? trackWidthProp : measuredTrackWidth;
   const gap = resolveSegmentGap(count, trackWidth);
+  const emptyCount = count - filled;
   const { theme: appTheme, colors: theme } = useColorTheme();
   const fillColor = progressFillColor(theme.text.accent, photoBackground);
   const emptyColor = progressEmptyColor(
@@ -62,7 +76,9 @@ export function SegmentedLinearProgress({
   );
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, isWidget && styles.wrapperWidgetFill]}>
+      {isWidget ? <View style={styles.widgetFlexSpacer} /> : null}
+      <View style={isWidget ? styles.widgetStack : undefined}>
       <View style={styles.track}>
         {onCenterDisplayChange ? (
           <View style={styles.zoneLabelsRow}>
@@ -74,33 +90,60 @@ export function SegmentedLinearProgress({
           </View>
         ) : null}
 
-        <View
-          style={[styles.bar, { gap }]}
-          onLayout={(event) => {
-            const width = event.nativeEvent.layout.width;
-            setTrackWidth((prev) => (prev === width ? prev : width));
-          }}
+        <ContextMenuTrigger
+          onPress={onTimerTypePress}
+          label="Тип таймера"
+          hitSlop={{ top: 10, bottom: 10, left: 0, right: 0 }}
+          style={styles.timerHit}
         >
-          {Array.from({ length: count }, (_, index) => {
-            const isFilled = index < filled;
-            return (
-              <View
-                key={`${index}-${isFilled ? 'on' : 'off'}`}
-                style={[
-                  styles.segment,
-                  { backgroundColor: isFilled ? fillColor : emptyColor },
-                ]}
-              />
-            );
-          })}
-        </View>
+          <View
+            style={[styles.bar, isWidget && styles.barWidget, { gap }]}
+            onLayout={(event) => {
+              if (trackWidthProp && trackWidthProp > 0) {
+                return;
+              }
+              const width = event.nativeEvent.layout.width;
+              setMeasuredTrackWidth((prev) => (prev === width ? prev : width));
+            }}
+          >
+            {gap === 0 ? (
+              <>
+                {filled > 0 ? (
+                  <View style={[styles.segment, { flex: filled, backgroundColor: fillColor }]} />
+                ) : null}
+                {emptyCount > 0 ? (
+                  <View style={[styles.segment, { flex: emptyCount, backgroundColor: emptyColor }]} />
+                ) : null}
+              </>
+            ) : (
+              Array.from({ length: count }, (_, index) => {
+                const isFilled = index < filled;
+                return (
+                  <View
+                    key={`${index}-${isFilled ? 'on' : 'off'}`}
+                    style={[
+                      styles.segment,
+                      { backgroundColor: isFilled ? fillColor : emptyColor },
+                    ]}
+                  />
+                );
+              })
+            )}
+          </View>
+        </ContextMenuTrigger>
       </View>
 
-      <View style={styles.labelRow}>
+      <ContextMenuTrigger
+        onPress={onProgressModePress}
+        label="Режим прогресс-бара"
+        hitSlop={8}
+        style={[styles.labelRow, isWidget && styles.labelRowWidget]}
+      >
         {display.mode === 'percent' ? (
           <Text
             style={[
               styles.percentText,
+              isWidget && styles.percentTextWidget,
               { color: theme.text.primary },
               photoBackground && timerPhotoTextStyles.heroNumber,
             ]}
@@ -112,6 +155,7 @@ export function SegmentedLinearProgress({
             <Text
               style={[
                 styles.valueText,
+                isWidget && styles.valueTextWidget,
                 { color: theme.text.primary },
                 photoBackground && timerPhotoTextStyles.heroNumber,
               ]}
@@ -121,6 +165,7 @@ export function SegmentedLinearProgress({
             <Text
               style={[
                 styles.unitText,
+                isWidget && styles.unitTextWidget,
                 { color: theme.text.secondary },
                 photoBackground && styles.photoText,
               ]}
@@ -129,7 +174,9 @@ export function SegmentedLinearProgress({
             </Text>
           </>
         )}
+      </ContextMenuTrigger>
       </View>
+      {isWidget ? <View style={styles.widgetFlexSpacer} /> : null}
     </View>
   );
 }
@@ -139,6 +186,20 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
   },
+  wrapperWidgetFill: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'stretch',
+    flexDirection: 'column',
+  },
+  widgetFlexSpacer: {
+    flex: 1,
+    minHeight: 0,
+  },
+  widgetStack: {
+    width: '100%',
+    alignSelf: 'stretch',
+  },
   track: {
     width: '100%',
   },
@@ -146,10 +207,16 @@ const styles = StyleSheet.create({
     width: '100%',
     marginBottom: 8,
   },
+  timerHit: {
+    width: '100%',
+  },
   bar: {
     flexDirection: 'row',
     width: '100%',
     height: BAR_HEIGHT,
+  },
+  barWidget: {
+    height: 28,
   },
   segment: {
     flex: 1,
@@ -160,6 +227,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 12,
     gap: 6,
+  },
+  labelRowWidget: {
+    marginTop: 5,
+    width: '100%',
   },
   percentText: {
     fontFamily: typography.fontFamily.display,
@@ -173,10 +244,22 @@ const styles = StyleSheet.create({
     color: colors.light.text.primary,
     lineHeight: 32,
   },
+  valueTextWidget: {
+    fontSize: 22,
+    lineHeight: 24,
+  },
+  percentTextWidget: {
+    fontSize: 22,
+    lineHeight: 24,
+  },
   unitText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
     color: colors.light.text.secondary,
+  },
+  unitTextWidget: {
+    fontSize: 13,
+    lineHeight: 16,
   },
   photoText: {
     color: '#F2F0EC',

@@ -51,10 +51,19 @@ async function configureConnection(db: SQLite.SQLiteDatabase): Promise<void> {
   }
 }
 
+async function isConnectionReadOnly(db: SQLite.SQLiteDatabase): Promise<boolean> {
+  try {
+    const row = await db.getFirstAsync<{ query_only: number }>('PRAGMA query_only');
+    return row?.query_only === 1;
+  } catch {
+    return false;
+  }
+}
+
 async function openProfileDatabase(profile: DatabaseProfileId): Promise<void> {
   await enqueueDatabaseOp(async () => {
     const fileName = DATABASE_FILES[profile];
-    if (database && openedFileName === fileName) {
+    if (database && openedFileName === fileName && !(await isConnectionReadOnly(database))) {
       return;
     }
 
@@ -76,12 +85,15 @@ async function openProfileDatabase(profile: DatabaseProfileId): Promise<void> {
   });
 }
 
-/**
- * Соединение виджета без сида и миграций. Уже открытого писателя не подменяет.
- */
-export async function openReadOnlyDatabase(): Promise<void> {
-  if (database) {
-    return;
+/** Читает config отдельным соединением: не трогает писатель приложения. */
+export async function getConfigsReadOnly(keys: readonly string[]): Promise<Record<string, string | null>> {
+  const unique = [...new Set(keys)];
+  const result: Record<string, string | null> = {};
+  for (const key of unique) {
+    result[key] = null;
+  }
+  if (unique.length === 0) {
+    return result;
   }
 
   const profile = await getActiveDatabaseProfile();
@@ -90,19 +102,20 @@ export async function openReadOnlyDatabase(): Promise<void> {
   try {
     await db.execAsync('PRAGMA busy_timeout = 4000;');
     await db.execAsync('PRAGMA query_only = ON;');
-  } catch (error) {
-    logger.error('Не удалось открыть базу виджета только для чтения', error);
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = await db.getAllAsync<{ key: string; value: string }>(
+      `SELECT key, value FROM config WHERE key IN (${placeholders})`,
+      unique,
+    );
+    for (const row of rows) {
+      if (Object.prototype.hasOwnProperty.call(result, row.key)) {
+        result[row.key] = row.value;
+      }
+    }
+    return result;
+  } finally {
     await db.closeAsync().catch(() => undefined);
-    throw error;
   }
-
-  if (database) {
-    await db.closeAsync().catch(() => undefined);
-    return;
-  }
-
-  database = db;
-  openedFileName = fileName;
 }
 
 /** Открывает активный профиль БД: основную или тестовую */

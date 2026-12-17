@@ -4,7 +4,10 @@ import { Platform } from 'react-native';
 import { registerRootComponent } from 'expo';
 
 import { FEATURES } from './src/constants/features';
+import { installKeepAwakeDevBootstrapFix } from './src/utils/keepAwakeBootstrap';
 import { isAndroidWidgetAvailable } from './src/utils/nativeAvailability';
+
+installKeepAwakeDevBootstrapFix();
 
 function AppEntry() {
   const App = require('./App').default as ComponentType;

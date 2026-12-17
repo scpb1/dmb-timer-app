@@ -2,13 +2,14 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, ScrollView, Text, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
+import type { ContextMenuPress } from '@/components/common/ContextMenu';
 import { FramedTimerDisplay } from '@/components/timer/FramedTimerDisplay';
 import { SegmentedCircularProgress } from '@/components/timer/SegmentedCircularProgress';
 import { SegmentedLinearProgress } from '@/components/timer/SegmentedLinearProgress';
 import { TimerDotGridDisplay } from '@/components/timer/TimerDotGridDisplay';
 import { TimerMilestonesTimelineDisplay } from '@/components/timer/TimerMilestonesTimelineDisplay';
 import type { ColorTokens } from '@/theme';
-import type { ActiveTimer, TimerSettings } from '@/types/timer';
+import { timerTypeUsesProgressBarModes, type ActiveTimer, type TimerSettings } from '@/types/timer';
 import type { EventGlyph } from '@/utils/eventGlyphs';
 import type {
   CenterDisplayValues,
@@ -60,6 +61,9 @@ export function HomeTimerStage({
   onCenterDisplayChange,
   onDownloadArmyChecklist,
   onOpenSummary,
+  onTimerTypePress,
+  onProgressModePress,
+  onUpcomingPress,
 }: {
   styles: StageStyles;
   theme: ColorTokens;
@@ -90,8 +94,14 @@ export function HomeTimerStage({
   onCenterDisplayChange: ComponentProps<typeof SegmentedCircularProgress>['onCenterDisplayChange'];
   onDownloadArmyChecklist: () => void;
   onOpenSummary: () => void;
+  onTimerTypePress?: ContextMenuPress;
+  onProgressModePress?: ContextMenuPress;
+  onUpcomingPress?: ContextMenuPress;
 }) {
   const centerChange = canSwitchCenterDisplay ? onCenterDisplayChange : undefined;
+  const progressPress = timerTypeUsesProgressBarModes(settings.timerType)
+    ? onProgressModePress
+    : undefined;
 
   return (
     <ScrollView
@@ -116,6 +126,8 @@ export function HomeTimerStage({
           photoBackground={hasPhotoBackground}
           centerDisplay={settings.centerDisplay}
           onCenterDisplayChange={centerChange}
+          onTimerTypePress={onTimerTypePress}
+          onProgressModePress={progressPress}
         />
       ) : null}
 
@@ -129,6 +141,8 @@ export function HomeTimerStage({
           centerDisplay={settings.centerDisplay}
           onCenterDisplayChange={centerChange}
           photoBackground={hasPhotoBackground}
+          onTimerTypePress={onTimerTypePress}
+          onProgressModePress={progressPress}
         />
       ) : null}
 
@@ -145,6 +159,9 @@ export function HomeTimerStage({
           upcomingHeadline={vizUpcomingHeadline}
           centerDisplay={settings.centerDisplay}
           onCenterDisplayChange={centerChange}
+          onTimerTypePress={onTimerTypePress}
+          onProgressModePress={progressPress}
+          onUpcomingPress={onUpcomingPress}
         />
       ) : null}
 
@@ -168,6 +185,8 @@ export function HomeTimerStage({
           isDownloadingArmyChecklist={isSharingArmyChecklist}
           centerDisplay={settings.centerDisplay}
           onCenterDisplayChange={centerChange}
+          onTimerTypePress={onTimerTypePress}
+          onUpcomingPress={onUpcomingPress}
         />
       ) : null}
 
@@ -184,6 +203,8 @@ export function HomeTimerStage({
             canSwitchCenterDisplay && frameDisplay.allowCenterToggle ? onCenterDisplayChange : undefined
           }
           omitDemobilizationCountdown={omitDemobilizationCountdown}
+          onTimerTypePress={onTimerTypePress}
+          onUpcomingPress={onUpcomingPress}
         />
       ) : null}
 

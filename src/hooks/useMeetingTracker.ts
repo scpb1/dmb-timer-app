@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { formatISO } from 'date-fns';
 import * as Crypto from 'expo-crypto';
 
@@ -11,7 +11,7 @@ import {
   type TrackerMood,
 } from '@/types/trackers';
 import { createConfigJsonStore } from '@/services/configJsonStore';
-import { useUndoableDelete } from '@/hooks/useUndoableDelete';
+import { useStoredEntryList } from '@/hooks/useStoredEntryList';
 import { logger } from '@/utils/logger';
 import { deleteMeetingMedia, saveMeetingMedia } from '@/utils/trackerMedia';
 import { parseMeetingsStorage, serializeMeetingsStorage } from '@/utils/trackerStorage';
@@ -51,49 +51,25 @@ const meetingsStore = createConfigJsonStore<MeetingsStorage>({
 
 /** Загружает и управляет записями встреч */
 export function useMeetingTracker(options?: { enabled?: boolean }): UseMeetingTrackerResult {
-  const enabled = options?.enabled !== false;
-  const [isLoading, setIsLoading] = useState(true);
-  const [entries, setEntries] = useState<MeetingEntry[]>([]);
   const storageRef = useRef<MeetingsStorage>(DEFAULT_MEETINGS_STORAGE);
-
-  const applyStorage = useCallback((storage: MeetingsStorage) => {
-    storageRef.current = storage;
-    setEntries(storage.entries);
-  }, []);
-
   const {
-    pending: pendingDeletion,
-    commitCurrent: commitPendingDelete,
-    schedule: scheduleUndo,
-    undo: undoDelete,
-  } = useUndoableDelete<PendingDeletion>({
-    onCommit: async (pending) => {
-      await deleteMeetingMedia(pending.entry.mediaItems);
-    },
-    onRestore: async (pending) => {
-      await meetingsStore.save(pending.storageSnapshot);
-      applyStorage(pending.storageSnapshot);
+    isLoading,
+    entries,
+    applyStorage,
+    pendingDeletion,
+    reload,
+    deleteEntry,
+    undoDelete,
+  } = useStoredEntryList<MeetingEntry, MeetingsStorage>({
+    store: meetingsStore,
+    storageRef,
+    enabled: options?.enabled,
+    loadError: 'Ошибка загрузки встреч',
+    deleteError: 'Ошибка удаления встречи',
+    releaseEntry: async (entry) => {
+      await deleteMeetingMedia(entry.mediaItems);
     },
   });
-
-  const reload = useCallback(async () => {
-    try {
-      const { stored } = await meetingsStore.load();
-      applyStorage(stored);
-    } catch (error) {
-      logger.error('Ошибка загрузки встреч', error);
-      setEntries([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [applyStorage]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    void reload();
-  }, [enabled, reload]);
 
   const addEntry = useCallback(async (date: string, input: MeetingEntryInput): Promise<boolean> => {
     try {
@@ -165,28 +141,6 @@ export function useMeetingTracker(options?: { enabled?: boolean }): UseMeetingTr
       return false;
     }
   }, [applyStorage]);
-
-  const deleteEntry = useCallback(async (id: string) => {
-    try {
-      await commitPendingDelete();
-
-      const target = storageRef.current.entries.find((entry) => entry.id === id);
-      if (!target) {
-        return;
-      }
-
-      const snapshot = storageRef.current;
-      const nextStorage: MeetingsStorage = {
-        entries: snapshot.entries.filter((entry) => entry.id !== id),
-      };
-
-      await meetingsStore.save(nextStorage);
-      applyStorage(nextStorage);
-      await scheduleUndo({ entry: target, storageSnapshot: snapshot });
-    } catch (error) {
-      logger.error('Ошибка удаления встречи', error);
-    }
-  }, [applyStorage, commitPendingDelete, scheduleUndo]);
 
   return {
     isLoading,

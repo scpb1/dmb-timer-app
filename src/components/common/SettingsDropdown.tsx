@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 
 import { useAppTheme } from '@/theme';
@@ -8,6 +8,7 @@ import { typography } from '@/theme/typography';
 export interface DropdownOption<T extends string | number> {
   value: T;
   label: string;
+  swatch?: string;
 }
 
 interface SettingsDropdownProps<T extends string | number> {
@@ -34,7 +35,7 @@ export function SettingsDropdown<T extends string | number>({
 
   return (
     <View style={styles.wrapper}>
-      <Text style={[styles.label, { color: theme.text.secondary }]}>{label}</Text>
+      {label ? <Text style={[styles.label, { color: theme.text.secondary }]}>{label}</Text> : null}
       <Pressable
         style={[
           styles.trigger,
@@ -46,9 +47,14 @@ export function SettingsDropdown<T extends string | number>({
         ]}
         onPress={() => setIsOpen((prev) => !prev)}
       >
-        <Text style={[styles.triggerText, { color: theme.text.primary }]}>
-          {selected?.label ?? '—'}
-        </Text>
+        <View style={styles.triggerMain}>
+          {selected?.swatch ? (
+            <View style={[styles.swatch, { backgroundColor: selected.swatch }]} />
+          ) : null}
+          <Text style={[styles.triggerText, { color: theme.text.primary }]}>
+            {selected?.label ?? '—'}
+          </Text>
+        </View>
         <Feather
           name={isOpen ? 'chevron-up' : 'chevron-down'}
           size={20}
@@ -57,11 +63,13 @@ export function SettingsDropdown<T extends string | number>({
       </Pressable>
 
       {isOpen ? (
-        <View
+        <ScrollView
           style={[
             styles.menu,
             { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
           ]}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
         >
           {options.map((option) => {
             const isSelected = option.value === value;
@@ -71,22 +79,27 @@ export function SettingsDropdown<T extends string | number>({
                 style={[styles.menuItem, isSelected && styles.menuItemSelected]}
                 onPress={() => handleSelect(option.value)}
               >
-                <Text
-                  style={[
-                    styles.menuItemText,
-                    { color: theme.text.primary },
-                    isSelected && { color: theme.text.accent },
-                  ]}
-                >
-                  {option.label}
-                </Text>
+                <View style={styles.triggerMain}>
+                  {option.swatch ? (
+                    <View style={[styles.swatch, { backgroundColor: option.swatch }]} />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.menuItemText,
+                      { color: theme.text.primary },
+                      isSelected && { color: theme.text.accent },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </View>
                 {isSelected ? (
                   <Feather name="check" size={18} color={theme.text.accent} />
                 ) : null}
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       ) : null}
     </View>
   );
@@ -110,12 +123,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     borderWidth: 1,
   },
+  triggerMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   triggerText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 17,
   },
+  swatch: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+  },
   menu: {
     marginTop: 4,
+    maxHeight: 320,
     borderRadius: 4,
     overflow: 'hidden',
     borderWidth: 1,

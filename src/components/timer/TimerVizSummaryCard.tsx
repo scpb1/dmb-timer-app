@@ -2,6 +2,7 @@ import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-na
 import { format, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
+import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { CenterDisplayToggle } from '@/components/timer/CenterDisplayToggle';
 import type { ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import type { ServiceProgress } from '@/utils/timerCalculations';
@@ -21,6 +22,11 @@ interface TimerVizSummaryCardProps {
   upcomingHeadline?: string | null;
   centerDisplay?: TimerCenterDisplay;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
+  onCardPress?: ContextMenuPress;
+  cardLabel?: string;
+  onHeroPress?: ContextMenuPress;
+  heroLabel?: string;
+  onUpcomingPress?: ContextMenuPress;
 }
 
 export function TimerVizUpcomingLabel({
@@ -92,6 +98,11 @@ export function TimerVizSummaryCard({
   upcomingHeadline = null,
   centerDisplay = 'remaining',
   onCenterDisplayChange,
+  onCardPress,
+  cardLabel,
+  onHeroPress,
+  heroLabel,
+  onUpcomingPress,
 }: TimerVizSummaryCardProps) {
   const theme = useAppTheme();
   const { theme: appTheme } = useColorTheme();
@@ -137,22 +148,26 @@ export function TimerVizSummaryCard({
         </View>
       ) : null}
 
-      <View style={cardStyle}>
+      <ContextMenuTrigger onPress={onCardPress} label={cardLabel} style={cardStyle}>
         <View style={styles.rowTop}>
           <View style={styles.heroCol}>
             {upcomingHeadline ? (
-              <Text style={[styles.upcomingInCard, muted]} numberOfLines={2}>
-                {upcomingHeadline}
-              </Text>
+              <ContextMenuTrigger onPress={onUpcomingPress} label="Событие на таймере" hitSlop={6}>
+                <Text style={[styles.upcomingInCard, muted]} numberOfLines={2}>
+                  {upcomingHeadline}
+                </Text>
+              </ContextMenuTrigger>
             ) : null}
-            <HeroStatInline
-              value={copy.heroValue}
-              suffix={copy.heroSuffix}
-              strong={strong}
-              muted={muted}
-              photoBackground={photoBackground}
-              valueIncludesPercent={copy.heroIncludesPercent}
-            />
+            <ContextMenuTrigger onPress={onHeroPress} label={heroLabel}>
+              <HeroStatInline
+                value={copy.heroValue}
+                suffix={copy.heroSuffix}
+                strong={strong}
+                muted={muted}
+                photoBackground={photoBackground}
+                valueIncludesPercent={copy.heroIncludesPercent}
+              />
+            </ContextMenuTrigger>
           </View>
           <View style={styles.metaCol}>
             <Text
@@ -176,7 +191,7 @@ export function TimerVizSummaryCard({
             ]}
           />
         </View>
-      </View>
+      </ContextMenuTrigger>
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import { Alert } from 'react-native';
 import * as Crypto from 'expo-crypto';
 
@@ -117,7 +117,7 @@ function persistWidget(activeTimer: ActiveTimer | null, progress: ServiceProgres
 }
 
 export interface PublishedTimerView {
-  activeTimerId: string;
+  activeTimer: ActiveTimer;
   at: number;
   progress: ServiceProgress;
   centerDisplay: CenterDisplayValues;
@@ -126,6 +126,32 @@ export interface PublishedTimerView {
 }
 
 let publishedTimerView: PublishedTimerView | null = null;
+/** Последний готовый снимок таймера: новый экран рисует его сразу, без пустого кадра. */
+let rememberedTimerState: ServiceTimerState | null = null;
+
+function emptyTimerState(isLoading: boolean): ServiceTimerState {
+  return {
+    isLoading,
+    partnerName: '',
+    enlistmentDate: null,
+    demobilizationDate: null,
+    customTimers: [],
+    notificationDisabledIds: [],
+    activeTimer: null,
+    settings: getCachedTimerSettings() ?? DEFAULT_TIMER_SETTINGS,
+    progress: null,
+    centerDisplay: null,
+    passedBreakdown: null,
+    remainingBreakdown: null,
+  };
+}
+
+function buildInitialTimerState(): ServiceTimerState {
+  if (rememberedTimerState) {
+    return { ...rememberedTimerState };
+  }
+  return emptyTimerState(true);
+}
 
 export function readPublishedTimerView(): PublishedTimerView | null {
   return publishedTimerView;
@@ -140,7 +166,7 @@ export function computeActiveTimerView(
 }
 
 function publishTimerView(
-  activeTimerId: string,
+  activeTimer: ActiveTimer,
   computed: ReturnType<typeof computeTimerState>,
 ): void {
   if (
@@ -152,7 +178,7 @@ function publishTimerView(
     return;
   }
   publishedTimerView = {
-    activeTimerId,
+    activeTimer,
     at: Date.now(),
     progress: computed.progress,
     centerDisplay: computed.centerDisplay,
@@ -223,6 +249,7 @@ let storedTimerSerial = 0;
 registerMemoryCacheReset(() => {
   storedTimerSnapshot = null;
   publishedTimerView = null;
+  rememberedTimerState = null;
 });
 
 async function readStoredTimerSnapshot(): Promise<StoredTimerSnapshot> {
@@ -266,20 +293,16 @@ interface UseServiceTimerOptions {
 
 /** Загружает даты, доп. таймеры и пересчитывает прогресс каждую секунду */
 export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTimerResult {
-  const [state, setState] = useState<ServiceTimerState>({
-    isLoading: getCachedTimerSettings() === null,
-    partnerName: '',
-    enlistmentDate: null,
-    demobilizationDate: null,
-    customTimers: [],
-    notificationDisabledIds: [],
-    activeTimer: null,
-    settings: getCachedTimerSettings() ?? DEFAULT_TIMER_SETTINGS,
-    progress: null,
-    centerDisplay: null,
-    passedBreakdown: null,
-    remainingBreakdown: null,
-  });
+  const [state, setTimerState] = useState<ServiceTimerState>(buildInitialTimerState);
+  const setState = useCallback((update: SetStateAction<ServiceTimerState>) => {
+    setTimerState((prev) => {
+      const next = typeof update === 'function' ? update(prev) : update;
+      if (!next.isLoading) {
+        rememberedTimerState = next;
+      }
+      return next;
+    });
+  }, []);
   const settingsRef = useRef(state.settings);
   settingsRef.current = state.settings;
   const recordsRef = useRef({
@@ -355,7 +378,7 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
 
       const computed = computeTimerState(activeTimer, settings, new Date());
       viewSignatureRef.current = timerViewSignature(settings, computed);
-      publishTimerView(activeTimer.id, computed);
+      publishTimerView(activeTimer, computed);
       setTimerPhotoBackgroundActive(Boolean(settings.backgroundImageUri));
       setState({
         isLoading: false,
@@ -390,7 +413,7 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
       }
 
       const computed = computeTimerState(prev.activeTimer, prev.settings, new Date());
-      publishTimerView(prev.activeTimer.id, computed);
+      publishTimerView(prev.activeTimer, computed);
       const signature = timerViewSignature(prev.settings, computed);
       if (signature === viewSignatureRef.current) {
         return;
@@ -435,7 +458,7 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
 
       const computed = computeTimerState(prev.activeTimer, nextSettings, new Date());
       viewSignatureRef.current = timerViewSignature(nextSettings, computed);
-      publishTimerView(prev.activeTimer.id, computed);
+      publishTimerView(prev.activeTimer, computed);
       persistWidget(prev.activeTimer, computed.progress);
       return {
         ...prev,

@@ -13,6 +13,7 @@ import { SegmentedControl } from '@/components/trackers/SegmentedControl';
 import { TrackerCalendar } from '@/components/trackers/TrackerCalendar';
 import { TrackerStatGrid } from '@/components/trackers/TrackerStatGrid';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { useCallTracker } from '@/hooks/useCallTracker';
 import { useMeetingTracker } from '@/hooks/useMeetingTracker';
 import { useTrackerStore } from '@/stores/useTrackerStore';
@@ -22,6 +23,7 @@ import {
   getEntryCountsByDate,
   getMeetingStats,
 } from '@/utils/trackerCalculations';
+import { layout } from '@/theme';
 import { colors } from '@/theme/colors';
 
 const TAB_OPTIONS = [
@@ -160,8 +162,9 @@ export function TrackersScreen() {
     <View style={styles.root}>
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScreenHeader title="Трекеры" />
-
-        <SegmentedControl options={TAB_OPTIONS} value={activeTab} onChange={handleTabChange} />
+        <ScreenPageTabs>
+          <SegmentedControl options={TAB_OPTIONS} value={activeTab} onChange={handleTabChange} />
+        </ScreenPageTabs>
 
         {isLoading ? (
           <View style={styles.loader}>
@@ -246,9 +249,7 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    paddingHorizontal: 20,
     paddingBottom: 96,
-    gap: 16,
   },
   loader: {
     flex: 1,
@@ -259,6 +260,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    paddingHorizontal: layout.screenPadding,
     gap: 16,
     paddingBottom: 24,
   },

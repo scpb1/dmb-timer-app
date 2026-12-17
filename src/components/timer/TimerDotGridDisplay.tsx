@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { TimerDotGridProgressSection } from '@/components/timer/TimerDotGridProgressSection';
 import { TimerVizSummaryCard } from '@/components/timer/TimerVizSummaryCard';
 import type { DotGridCellShape, ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
@@ -19,6 +20,13 @@ interface TimerDotGridDisplayProps {
   upcomingHeadline?: string | null;
   centerDisplay?: TimerCenterDisplay;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
+  onTimerTypePress?: ContextMenuPress;
+  onProgressModePress?: ContextMenuPress;
+  onUpcomingPress?: ContextMenuPress;
+  /** Виджет: без плашки-сводки, только сетка и легенда. */
+  variant?: 'default' | 'widget';
+  contentWidth?: number;
+  contentHeight?: number;
 }
 
 export function TimerDotGridDisplay({
@@ -32,7 +40,30 @@ export function TimerDotGridDisplay({
   upcomingHeadline = null,
   centerDisplay = 'remaining',
   onCenterDisplayChange,
+  onTimerTypePress,
+  onProgressModePress,
+  onUpcomingPress,
+  variant = 'default',
+  contentWidth,
+  contentHeight,
 }: TimerDotGridDisplayProps) {
+  const isWidget = variant === 'widget';
+  const grid = (
+    <TimerDotGridProgressSection
+      mode={mode}
+      progress={progress}
+      cellShape={cellShape}
+      photoBackground={photoBackground}
+      layout={isWidget ? 'widget' : 'default'}
+      contentWidth={contentWidth}
+      contentHeight={contentHeight}
+    />
+  );
+
+  if (isWidget) {
+    return <View style={styles.widgetRoot}>{grid}</View>;
+  }
+
   return (
     <View style={styles.wrapper}>
       <TimerVizSummaryCard
@@ -45,21 +76,29 @@ export function TimerDotGridDisplay({
         upcomingHeadline={upcomingHeadline}
         centerDisplay={centerDisplay}
         onCenterDisplayChange={onCenterDisplayChange}
+        onHeroPress={onProgressModePress}
+        heroLabel="Режим прогресс-бара"
+        onUpcomingPress={onUpcomingPress}
       />
 
-      <TimerDotGridProgressSection
-        mode={mode}
-        progress={progress}
-        cellShape={cellShape}
-        photoBackground={photoBackground}
-      />
+      <ContextMenuTrigger onPress={onTimerTypePress} label="Тип таймера" style={styles.timerHit}>
+        {grid}
+      </ContextMenuTrigger>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  widgetRoot: {
+    width: '100%',
+    flex: 1,
+    alignSelf: 'stretch',
+  },
   wrapper: {
     width: '100%',
     gap: 16,
+  },
+  timerHit: {
+    width: '100%',
   },
 });

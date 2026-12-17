@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 
+import { layout } from '@/theme';
 import { typography } from '@/theme/typography';
 
 export const timerSettingsStyles = StyleSheet.create({
@@ -8,27 +9,6 @@ export const timerSettingsStyles = StyleSheet.create({
   },
   container: {
     flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    flex: 1,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 20,
-    textAlign: 'center',
-  },
-  headerSpacer: {
-    width: 44,
   },
   scrollWrap: {
     flex: 1,
@@ -41,7 +21,7 @@ export const timerSettingsStyles = StyleSheet.create({
     pointerEvents: 'none',
   },
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: layout.screenPadding,
     paddingTop: 8,
     paddingBottom: 24,
   },

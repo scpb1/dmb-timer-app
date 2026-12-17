@@ -19,14 +19,16 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import { FEATURES } from '@/constants';
 import { PositionedCoverImage } from '@/components/common/PositionedCoverImage';
 import { ScreenBackground } from '@/components/common/ScreenBackground';
+import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { SettingsSlider } from '@/components/common/SettingsSlider';
 import { BackgroundFocusEditor } from '@/components/timer/BackgroundFocusEditor';
 import { useServiceTimer } from '@/hooks/useServiceTimer';
-import { useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import type { HomeStackParamList } from '@/types/navigation';
 import { DEFAULT_BACKGROUND_FOCUS } from '@/types/timer';
 import { logger } from '@/utils/logger';
+import { pickImageAssets } from '@/utils/pickImageAssets';
 import { persistTimerBackground, removeTimerBackground } from '@/utils/timerBackground';
 
 type Props = StackScreenProps<HomeStackParamList, 'TimerPhoto'>;
@@ -62,19 +64,17 @@ export function TimerPhotoScreen({ navigation }: Props) {
 
   const handlePickBackground = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Нет доступа', 'Разрешите доступ к галерее, чтобы выбрать фон');
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsMultipleSelection: false,
-        quality: 0.85,
+      const assets = await pickImageAssets({
+        source: 'library',
+        deniedMessage: 'Разрешите доступ к галерее, чтобы выбрать фон',
+        picker: {
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsMultipleSelection: false,
+          quality: 0.85,
+        },
       });
 
-      const sourceUri = !result.canceled ? result.assets[0]?.uri : null;
+      const sourceUri = assets?.[0]?.uri ?? null;
       if (!sourceUri) {
         return;
       }
@@ -136,19 +136,7 @@ export function TimerPhotoScreen({ navigation }: Props) {
     <View style={styles.root}>
       <ScreenBackground />
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Назад"
-          >
-            <Feather name="chevron-left" size={28} color={theme.text.primary} />
-          </Pressable>
-          <Text style={[styles.headerTitle, { color: theme.text.primary }]}>Фото</Text>
-          <View style={styles.headerSpacer} />
-        </View>
+        <ScreenHeader title="Фото" onBack={() => navigation.goBack()} />
 
         <ScrollView
           style={styles.scroll}
@@ -342,32 +330,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    flex: 1,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 20,
-    textAlign: 'center',
-  },
-  headerSpacer: {
-    width: 44,
-  },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingHorizontal: layout.screenPadding,
     paddingTop: 8,
     paddingBottom: 24,
     alignItems: 'center',

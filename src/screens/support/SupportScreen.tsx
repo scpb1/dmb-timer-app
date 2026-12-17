@@ -3,12 +3,13 @@ import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { SupportCardTile } from '@/components/support/SupportCardTile';
 import { SupportFilter } from '@/components/support/SupportFilter';
 import { SupportFlipCard } from '@/components/support/SupportFlipCard';
 import { SUPPORT_CARDS } from '@/data/supportCards';
 import type { SupportCard, SupportCardFilter } from '@/types/support';
-import { useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import { filterSupportCards, getSupportCardById } from '@/utils/supportCards';
 
@@ -32,15 +33,13 @@ export function SupportScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <ScreenHeader title="Опора" />
-          <Text style={[styles.lead, { color: theme.text.secondary }]}>
-            Выбери, что сейчас ближе. Сначала коротко, с оборота – что с этим делать.
-          </Text>
-          <View style={styles.filter}>
-            <SupportFilter value={filter} onChange={setFilter} />
-          </View>
-        </View>
+        <ScreenHeader title="Опора" />
+        <ScreenPageTabs>
+          <SupportFilter value={filter} onChange={setFilter} />
+        </ScreenPageTabs>
+        <Text style={[styles.lead, { color: theme.text.secondary }]}>
+          Выбери, что сейчас ближе. Сначала коротко, с оборота – что с этим делать.
+        </Text>
 
         <FlatList
           data={cards}
@@ -70,24 +69,18 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingBottom: 16,
   },
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 10,
-  },
   lead: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
     lineHeight: 20,
-  },
-  filter: {
-    marginTop: 4,
+    paddingHorizontal: layout.screenPadding,
+    marginBottom: 12,
   },
   list: {
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.screenPadding,
     paddingBottom: 96,
   },
   tileWrap: {

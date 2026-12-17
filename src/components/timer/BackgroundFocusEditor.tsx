@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Dimensions,
   Modal,
   PanResponder,
   Pressable,
@@ -20,16 +21,29 @@ interface BackgroundFocusEditorProps {
   uri: string | null;
   focusX: number;
   focusY: number;
+  /** Ширина / высота кадра. Без него кадр на весь экран, как фон таймера. */
+  aspect?: number;
   onCancel: () => void;
   onSave: (focusX: number, focusY: number) => void;
 }
 
-/** Полноэкранный сдвиг кадра: то, что видно здесь, видно на таймере. */
+function fitAspect(maxWidth: number, maxHeight: number, aspect: number) {
+  let width = maxWidth;
+  let height = width / aspect;
+  if (height > maxHeight) {
+    height = maxHeight;
+    width = height * aspect;
+  }
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
+/** Сдвиг кадра. Без aspect кадр на весь экран, как фон таймера. */
 export function BackgroundFocusEditor({
   visible,
   uri,
   focusX,
   focusY,
+  aspect,
   onCancel,
   onSave,
 }: BackgroundFocusEditorProps) {
@@ -84,10 +98,16 @@ export function BackgroundFocusEditor({
   ).current;
 
   const canMove = !fittedFrame || fittedFrame.overflowX > 1 || fittedFrame.overflowY > 1;
+  const frameName = aspect ? 'кадр' : 'экран';
   const hint =
     fittedFrame && fittedFrame.overflowX <= 1 && fittedFrame.overflowY <= 1
-      ? 'Это фото и так целиком помещается в экран'
+      ? `Это фото и так целиком помещается в ${frameName}`
       : 'Потяните фото, чтобы выбрать видимую часть';
+
+  const windowSize = Dimensions.get('window');
+  const framed = aspect && aspect > 0
+    ? fitAspect(windowSize.width, windowSize.height - 96, aspect)
+    : null;
 
   return (
     <Modal
@@ -98,8 +118,13 @@ export function BackgroundFocusEditor({
       onRequestClose={onCancel}
     >
       <View style={styles.root}>
+        <View style={styles.stageSlot} pointerEvents="box-none">
         <View
-          style={styles.stage}
+          style={
+            framed
+              ? [styles.framedStage, { width: framed.width, height: framed.height }]
+              : styles.stage
+          }
           {...pan.panHandlers}
           onLayout={(event) => {
             const next = {
@@ -122,6 +147,7 @@ export function BackgroundFocusEditor({
               style={StyleSheet.absoluteFill}
             />
           ) : null}
+        </View>
         </View>
 
         <SafeAreaView style={styles.chrome} edges={['top', 'bottom']} pointerEvents="box-none">
@@ -172,8 +198,17 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#08080A',
   },
+  stageSlot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   stage: {
     flex: 1,
+    alignSelf: 'stretch',
+  },
+  framedStage: {
+    overflow: 'hidden',
   },
   chrome: {
     ...StyleSheet.absoluteFillObject,

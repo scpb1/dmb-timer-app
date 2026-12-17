@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
+import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { CenterDisplayToggle } from '@/components/timer/CenterDisplayToggle';
 import type { ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import { timerPhotoTextStyles } from '@/components/timer/timerPhotoStyles';
@@ -20,6 +21,8 @@ interface SegmentedCircularProgressProps {
   photoBackground?: boolean;
   centerDisplay?: TimerCenterDisplay;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
+  onTimerTypePress?: ContextMenuPress;
+  onProgressModePress?: ContextMenuPress;
 }
 
 const DEFAULT_SIZE = 280;
@@ -72,6 +75,15 @@ function describeSegmentPath(
   ].join(' ');
 }
 
+/** Несколько дуг в одном Path, чтобы кольцо не собиралось из сотен узлов. */
+function chunkPaths(paths: string[], size = 48): string[] {
+  const chunks: string[] = [];
+  for (let index = 0; index < paths.length; index += size) {
+    chunks.push(paths.slice(index, index + size).join(' '));
+  }
+  return chunks;
+}
+
 export function SegmentedCircularProgress({
   segmentCount,
   filledCount,
@@ -84,6 +96,8 @@ export function SegmentedCircularProgress({
   photoBackground = false,
   centerDisplay = 'remaining',
   onCenterDisplayChange,
+  onTimerTypePress,
+  onProgressModePress,
 }: SegmentedCircularProgressProps) {
   const count = Math.max(1, segmentCount);
   const filled = Math.min(count, Math.max(0, filledCount));
@@ -98,25 +112,27 @@ export function SegmentedCircularProgress({
     const angleStep = 360 / count;
     const gapAngle = Math.min(GAP_ANGLE_DEG, angleStep * 0.22);
     const segmentSpan = angleStep - gapAngle;
+    const filledPaths: string[] = [];
+    const emptyPaths: string[] = [];
 
-    return Array.from({ length: count }, (_, index) => {
+    for (let index = 0; index < count; index += 1) {
       const segmentCenter = index * angleStep + angleStep / 2;
       const startAngle = segmentCenter - segmentSpan / 2;
       const endAngle = segmentCenter + segmentSpan / 2;
-      const isFilled = index < filled;
+      const path = describeSegmentPath(center, center, innerRadius, outerRadius, startAngle, endAngle);
+      if (index < filled) {
+        filledPaths.push(path);
+      } else {
+        emptyPaths.push(path);
+      }
+    }
 
-      return {
-        key: index,
-        d: describeSegmentPath(center, center, innerRadius, outerRadius, startAngle, endAngle),
-        fill: photoBackground
-          ? isFilled
-            ? '#F2F0EC'
-            : 'rgba(242, 240, 236, 0.30)'
-          : isFilled
-            ? accent
-            : 'rgba(167, 154, 138, 0.35)',
-      };
-    });
+    return {
+      filled: chunkPaths(filledPaths),
+      empty: chunkPaths(emptyPaths),
+      filledColor: photoBackground ? '#F2F0EC' : accent,
+      emptyColor: photoBackground ? 'rgba(242, 240, 236, 0.30)' : 'rgba(167, 154, 138, 0.35)',
+    };
   }, [accent, count, filled, photoBackground, size]);
 
   return (
@@ -131,14 +147,26 @@ export function SegmentedCircularProgress({
         </View>
       ) : null}
 
-      <View style={[styles.wrapper, { width: size, height: size }]}>
-        <Svg width={size} height={size}>
-          {segments.map((segment) => (
-            <Path key={`${segment.key}-${segment.fill}`} d={segment.d} fill={segment.fill} />
+      <ContextMenuTrigger
+        onPress={onTimerTypePress}
+        label="Тип таймера"
+        style={[styles.wrapper, { width: size, height: size }]}
+      >
+        <Svg width={size} height={size} pointerEvents="none">
+          {segments.empty.map((d, index) => (
+            <Path key={`empty-${index}`} d={d} fill={segments.emptyColor} />
+          ))}
+          {segments.filled.map((d, index) => (
+            <Path key={`filled-${index}`} d={d} fill={segments.filledColor} />
           ))}
         </Svg>
 
-        <View style={styles.centerContent} pointerEvents="none">
+        <View style={styles.centerContent} pointerEvents="box-none">
+          <ContextMenuTrigger
+            onPress={onProgressModePress}
+            label="Режим прогресс-бара"
+            style={styles.numberHit}
+          >
           {progressBarMode === 'percent' ? (
             <>
               <Text
@@ -202,8 +230,9 @@ export function SegmentedCircularProgress({
               </Text>
             </>
           )}
+          </ContextMenuTrigger>
         </View>
-      </View>
+      </ContextMenuTrigger>
     </View>
   );
 }
@@ -226,7 +255,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 48,
+  },
+  numberHit: {
+    alignItems: 'center',
     gap: CENTER_LINE_GAP,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   secondaryValue: {
     fontFamily: typography.fontFamily.sans,

@@ -1,6 +1,8 @@
 import { memo, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
+
 import { FEATURES } from '@/constants';
 import { MilestonesChecklistList } from '@/components/timer/milestones/MilestonesChecklistList';
 import { MilestonesChipsList } from '@/components/timer/milestones/MilestonesChipsList';
@@ -33,6 +35,8 @@ interface TimerMilestonesTimelineDisplayProps {
   isDownloadingArmyChecklist?: boolean;
   centerDisplay?: TimerCenterDisplay;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
+  onTimerTypePress?: ContextMenuPress;
+  onUpcomingPress?: ContextMenuPress;
 }
 
 const MilestonesFeed = memo(function MilestonesFeed({
@@ -105,6 +109,8 @@ export function TimerMilestonesTimelineDisplay({
   isDownloadingArmyChecklist = false,
   centerDisplay = 'remaining',
   onCenterDisplayChange,
+  onTimerTypePress,
+  onUpcomingPress,
 }: TimerMilestonesTimelineDisplayProps) {
   const theme = useAppTheme();
   const effectiveLayout = resolveMilestonesLayout(milestonesLayout);
@@ -132,9 +138,14 @@ export function TimerMilestonesTimelineDisplay({
         upcomingHeadline={upcomingHeadline}
         centerDisplay={centerDisplay}
         onCenterDisplayChange={onCenterDisplayChange}
+        onCardPress={onTimerTypePress}
+        cardLabel="Тип таймера"
+        onUpcomingPress={onUpcomingPress}
       />
 
-      {list}
+      <ContextMenuTrigger onPress={onTimerTypePress} label="Тип таймера" style={styles.timerHit}>
+        {list}
+      </ContextMenuTrigger>
 
       {effectiveLayout === 'checklist' && onDownloadArmyChecklist ? (
         <Pressable
@@ -167,6 +178,9 @@ const styles = StyleSheet.create({
   wrapper: {
     width: '100%',
     gap: 16,
+  },
+  timerHit: {
+    width: '100%',
   },
   empty: {
     fontFamily: typography.fontFamily.sans,

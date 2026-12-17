@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Dimensions, Keyboard, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
@@ -124,6 +124,7 @@ function useGradientSize() {
 function AppThemeBackground() {
   const { theme } = useColorTheme();
   const size = useGradientSize();
+  const gradientId = `app-${theme.id}-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const sheenEndY = theme.scheme === 'dark' ? '100%' : '85%';
 
   return (
@@ -131,7 +132,7 @@ function AppThemeBackground() {
       {size.width > 0 ? (
         <ThemeGradient
           tokens={theme.colors}
-          gradientId={`app-${theme.id}`}
+          gradientId={gradientId}
           sheenEndY={sheenEndY}
           width={size.width}
           height={size.height}

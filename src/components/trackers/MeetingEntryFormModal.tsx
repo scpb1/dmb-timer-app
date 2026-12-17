@@ -24,6 +24,7 @@ import type { MeetingEntryInput } from '@/hooks/useMeetingTracker';
 import type { MeetingEntry, MeetingMediaItem, TrackerMood } from '@/types/trackers';
 import { getMeetingPhotos, getMeetingVideos } from '@/types/trackers';
 import { getMeetingDurationSeconds, parseDateKey, validateMeetingTimes } from '@/utils/meetingTime';
+import { pickImageAssets } from '@/utils/pickImageAssets';
 import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
 
@@ -87,83 +88,77 @@ export function MeetingEntryFormModal({
   }, [visible, entry, date]);
 
   const pickPhotosFromLibrary = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к галерее');
+    const assets = await pickImageAssets({
+      source: 'library',
+      deniedMessage: 'Разрешите доступ к галерее',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsMultipleSelection: true,
+        quality: 0.8,
+        selectionLimit: 0,
+      },
+    });
+    if (!assets) {
       return;
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsMultipleSelection: true,
-      quality: 0.8,
-      selectionLimit: 0,
-    });
-
-    if (!result.canceled && result.assets.length > 0) {
-      setPhotos((current) => [
-        ...current,
-        ...result.assets.map((asset) => ({ uri: asset.uri, type: 'photo' as const })),
-      ]);
-    }
+    setPhotos((current) => [
+      ...current,
+      ...assets.map((asset) => ({ uri: asset.uri, type: 'photo' as const })),
+    ]);
   };
 
   const pickPhotoFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к камере');
+    const assets = await pickImageAssets({
+      source: 'camera',
+      deniedMessage: 'Разрешите доступ к камере',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.8,
+      },
+    });
+    const asset = assets?.[0];
+    if (!asset) {
       return;
     }
-
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      setPhotos((current) => [...current, { uri: result.assets[0].uri, type: 'photo' }]);
-    }
+    setPhotos((current) => [...current, { uri: asset.uri, type: 'photo' }]);
   };
 
   const pickVideosFromLibrary = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к галерее');
+    const assets = await pickImageAssets({
+      source: 'library',
+      deniedMessage: 'Разрешите доступ к галерее',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        allowsMultipleSelection: true,
+        quality: 0.8,
+        selectionLimit: 0,
+        videoMaxDuration: 600,
+      },
+    });
+    if (!assets) {
       return;
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-      allowsMultipleSelection: true,
-      quality: 0.8,
-      selectionLimit: 0,
-      videoMaxDuration: 600,
-    });
-
-    if (!result.canceled && result.assets.length > 0) {
-      setVideos((current) => [
-        ...current,
-        ...result.assets.map((asset) => ({ uri: asset.uri, type: 'video' as const })),
-      ]);
-    }
+    setVideos((current) => [
+      ...current,
+      ...assets.map((asset) => ({ uri: asset.uri, type: 'video' as const })),
+    ]);
   };
 
   const pickVideoFromCamera = async () => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Нет доступа', 'Разрешите доступ к камере');
+    const assets = await pickImageAssets({
+      source: 'camera',
+      deniedMessage: 'Разрешите доступ к камере',
+      picker: {
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        quality: 0.8,
+        videoMaxDuration: 600,
+      },
+    });
+    const asset = assets?.[0];
+    if (!asset) {
       return;
     }
-
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-      quality: 0.8,
-      videoMaxDuration: 600,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      setVideos((current) => [...current, { uri: result.assets[0].uri, type: 'video' }]);
-    }
+    setVideos((current) => [...current, { uri: asset.uri, type: 'video' }]);
   };
 
   const openViewer = (items: MeetingMediaItem[], index: number) => {
