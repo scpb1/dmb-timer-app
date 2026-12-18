@@ -45,6 +45,7 @@ interface TimerScreenProps {
   timerSettings?: WebStorage['timerSettings'];
   onTimerSettingsChange?: (settings: NonNullable<WebStorage['timerSettings']>) => void;
   onDismissInstallPromo?: () => void;
+  onOpenService?: () => void;
 }
 
 export function TimerScreen({
@@ -53,6 +54,7 @@ export function TimerScreen({
   timerSettings,
   onTimerSettingsChange,
   onDismissInstallPromo,
+  onOpenService,
 }: TimerScreenProps) {
   const now = useNow(1000);
   const desktop = useDesktopLayout();
@@ -202,6 +204,18 @@ export function TimerScreen({
           ) : null}
         </div>
       </div>
+
+      {onOpenService ? (
+        <button type="button" className="card ritual-service-btn" onClick={onOpenService}>
+          <span>
+            <span className="ritual-title">Служба</span>
+            <span className="ritual-body" style={{ display: 'block' }}>
+              Сегодня и цифры срока
+            </span>
+          </span>
+          <span aria-hidden>›</span>
+        </button>
+      ) : null}
 
       <InstallPromo storage={storage} onDismiss={onDismissInstallPromo} />
     </div>

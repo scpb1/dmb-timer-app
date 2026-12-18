@@ -1,14 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { ColorThemeId } from '@/theme/tokens';
 
 import { isFullVersion } from './app/mode';
 import { BottomTabs } from './components/BottomTabs';
 import { DesktopPageHead, DesktopSidebar, type MainTab, type Overlay } from './components/DesktopChrome';
+import { MedalCelebration } from './components/rituals/MedalCelebration';
+import { ServiceSheet } from './components/rituals/ServiceSheet';
 import { ScreenHeader } from './components/ScreenHeader';
+import { useMedalNotifications } from './hooks/useMedalNotifications';
+import { CentimeterScreen } from './screens/CentimeterScreen';
 import { CustomTimersScreen } from './screens/CustomTimersScreen';
 import { DatesScreen } from './screens/DatesScreen';
 import { HolidaysScreen } from './screens/HolidaysScreen';
+import { MedalsScreen } from './screens/MedalsScreen';
+import { PackScreen } from './screens/PackScreen';
 import { StartScreen } from './screens/StartScreen';
 import { ThemeScreen } from './screens/ThemeScreen';
 import { TimerSettingsScreen } from './screens/TimerSettingsScreen';
@@ -21,7 +27,24 @@ import { WebThemeProvider } from './theme/WebThemeProvider';
 const BOTTOM_TABS = [
   { id: 'timer', label: 'Таймер' },
   { id: 'holidays', label: 'Праздники' },
+  { id: 'more', label: 'Ещё' },
 ] as const;
+
+const PAGE_TITLE: Record<MainTab, string> = {
+  timer: 'ДМБ Таймер',
+  holidays: 'Праздники',
+  centimeter: 'Сантиметр',
+  pack: 'Пачка',
+  medals: 'Медали',
+};
+
+const MORE_ITEMS: { id: MainTab; title: string; hint: string }[] = [
+  { id: 'centimeter', title: 'Сантиметр', hint: 'Последние сто дней лентой' },
+  { id: 'pack', title: 'Пачка', hint: 'Тридцать листков до дома' },
+  { id: 'medals', title: 'Медали', hint: 'Отметки срока, которые приходят сами' },
+];
+
+const RITUAL_TABS = new Set<MainTab>(['centimeter', 'pack', 'medals']);
 
 function MainApp({
   storage,
@@ -33,6 +56,8 @@ function MainApp({
   const fullMode = useMemo(() => isFullVersion(), []);
   const [tab, setTab] = useState<MainTab>('timer');
   const [overlay, setOverlay] = useState<Overlay>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [serviceOpen, setServiceOpen] = useState(false);
 
   const ready = hasValidServiceDates(storage);
 
@@ -56,7 +81,17 @@ function MainApp({
   const openTab = (next: MainTab) => {
     setTab(next);
     setOverlay(null);
+    setMoreOpen(false);
+    setServiceOpen(false);
   };
+
+  const onNotifyCursor = useCallback(
+    (cursor: number) => {
+      patch({ medalNotifyCursor: cursor });
+    },
+    [patch],
+  );
+  useMedalNotifications(storage, onNotifyCursor);
 
   useEffect(() => {
     if (!ready) {
@@ -87,6 +122,12 @@ function MainApp({
         openTab('timer');
       } else if (event.key === '2') {
         openTab('holidays');
+      } else if (event.key === '3') {
+        openTab('centimeter');
+      } else if (event.key === '4') {
+        openTab('pack');
+      } else if (event.key === '5') {
+        openTab('medals');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -122,7 +163,7 @@ function MainApp({
         <div className="app-column">
           <div className="mobile-chrome">
             <ScreenHeader
-              title="ДМБ Таймер"
+              title={PAGE_TITLE[tab]}
               right={
                 <>
                   {fullMode ? (
@@ -178,18 +219,53 @@ function MainApp({
                 onDismissInstallPromo={
                   fullMode ? () => patchFull({ installPromoDismissed: true }) : undefined
                 }
+                onOpenService={() => setServiceOpen(true)}
               />
-            ) : (
+            ) : null}
+            {tab === 'holidays' ? (
               <HolidaysScreen
                 storage={storage}
                 fullMode={fullMode}
                 onHolidaysChange={fullMode ? (holidays) => patchFull({ holidays }) : undefined}
               />
-            )}
+            ) : null}
+            {tab === 'centimeter' ? <CentimeterScreen storage={storage} /> : null}
+            {tab === 'pack' ? <PackScreen storage={storage} /> : null}
+            {tab === 'medals' ? (
+              <MedalsScreen
+                storage={storage}
+                onNotifications={(enabled) =>
+                  patch({
+                    medalNotificationsEnabled: enabled,
+                    medalNotifyCursor: enabled ? Date.now() : storage.medalNotifyCursor,
+                  })
+                }
+              />
+            ) : null}
           </main>
 
           <div className="mobile-chrome">
-            <BottomTabs tabs={[...BOTTOM_TABS]} activeId={tab} onChange={(id) => openTab(id as MainTab)} />
+            {moreOpen ? (
+              <div className="more-sheet" role="menu" aria-label="Ещё">
+                {MORE_ITEMS.map((item) => (
+                  <button key={item.id} type="button" onClick={() => openTab(item.id)}>
+                    {item.title}
+                    <small>{item.hint}</small>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <BottomTabs
+              tabs={[...BOTTOM_TABS]}
+              activeId={RITUAL_TABS.has(tab) || moreOpen ? 'more' : tab}
+              onChange={(id) => {
+                if (id === 'more') {
+                  setMoreOpen((open) => !open);
+                  return;
+                }
+                openTab(id as MainTab);
+              }}
+            />
           </div>
         </div>
 
@@ -243,6 +319,15 @@ function MainApp({
           </div>
         ) : null}
       </div>
+
+      {serviceOpen ? (
+        <ServiceSheet storage={storage} onClose={() => setServiceOpen(false)} onOpen={openTab} />
+      ) : null}
+      <MedalCelebration
+        storage={storage}
+        onSeen={(count) => patch({ medalsSeenCount: count })}
+        onOpenMedals={() => openTab('medals')}
+      />
     </div>
   );
 }

@@ -22,6 +22,11 @@ export interface WebStorageCore {
   demobilizationDate: string | null;
   partnerName: string;
   themeId: ColorThemeId;
+  /** Сколько медалей уже видели. null — ещё не открывали, праздника не будет. */
+  medalsSeenCount: number | null;
+  medalNotificationsEnabled: boolean;
+  /** Момент, после которого пропущенные медали ещё можно показать. */
+  medalNotifyCursor: number | null;
 }
 
 /** Дописывает только полная версия (и dev-флаг ?full=1). */
@@ -51,6 +56,9 @@ export function createDefaultStorage(): WebStorage {
     demobilizationDate: null,
     partnerName: '',
     themeId: DEFAULT_LIGHT_THEME_ID,
+    medalsSeenCount: null,
+    medalNotificationsEnabled: false,
+    medalNotifyCursor: null,
   };
 }
 
@@ -84,6 +92,13 @@ export function parseStorage(raw: string | null): WebStorage {
       demobilizationDate: parseIsoDate(parsed.demobilizationDate),
       partnerName: typeof parsed.partnerName === 'string' ? parsed.partnerName : '',
       themeId,
+      medalsSeenCount:
+        typeof parsed.medalsSeenCount === 'number' && parsed.medalsSeenCount >= 0
+          ? Math.floor(parsed.medalsSeenCount)
+          : null,
+      medalNotificationsEnabled: parsed.medalNotificationsEnabled === true,
+      medalNotifyCursor:
+        typeof parsed.medalNotifyCursor === 'number' ? parsed.medalNotifyCursor : null,
     };
 
     if (Array.isArray(parsed.customTimers)) {

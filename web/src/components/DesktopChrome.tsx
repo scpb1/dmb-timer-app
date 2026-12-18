@@ -8,13 +8,21 @@ import { buildServiceTimerView } from '../utils/serviceTimer';
 
 import './DesktopChrome.css';
 
-export type MainTab = 'timer' | 'holidays';
+export type MainTab = 'timer' | 'holidays' | 'centimeter' | 'pack' | 'medals';
 export type Overlay = 'theme' | 'dates' | 'timerSettings' | 'timers' | null;
 
-const TABS: { id: MainTab; label: string; sub: string }[] = [
+const SECTION_TABS: { id: MainTab; label: string; sub: string }[] = [
   { id: 'timer', label: 'Таймер', sub: 'Сколько прошло и сколько осталось' },
   { id: 'holidays', label: 'Праздники', sub: 'Даты в сроке службы' },
 ];
+
+const RITUAL_TABS: { id: MainTab; label: string; sub: string; key: string }[] = [
+  { id: 'centimeter', label: 'Сантиметр', sub: 'Последние сто дней лентой', key: '3' },
+  { id: 'pack', label: 'Пачка', sub: 'Тридцать листков до дома', key: '4' },
+  { id: 'medals', label: 'Медали', sub: 'Отметки срока, которые приходят сами', key: '5' },
+];
+
+const TABS = [...SECTION_TABS, ...RITUAL_TABS];
 
 function greetFor(now: Date): string {
   const hour = now.getHours();
@@ -129,7 +137,7 @@ export function DesktopSidebar({
 
       <nav className="desktop-sidebar-nav">
         <p className="desktop-sidebar-section">Разделы</p>
-        {TABS.map((item, index) => {
+        {SECTION_TABS.map((item, index) => {
           const activeTab = tab === item.id && overlay === null;
           return (
             <button
@@ -148,6 +156,21 @@ export function DesktopSidebar({
         <p className="desktop-sidebar-section" style={{ marginTop: 28 }}>
           Ещё
         </p>
+        {RITUAL_TABS.map((item) => {
+          const activeTab = tab === item.id && overlay === null;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`desktop-nav-btn${activeTab ? ' desktop-nav-btn-active' : ''}`}
+              aria-current={activeTab ? 'page' : undefined}
+              onClick={() => onTab(item.id)}
+            >
+              <span>{item.label}</span>
+              <span className="desktop-nav-kbd">{item.key}</span>
+            </button>
+          );
+        })}
         {fullMode ? (
           <>
             <button
@@ -190,7 +213,7 @@ export function DesktopSidebar({
           </span>
           <span className="desktop-sidebar-day">{day}</span>
         </div>
-        <div className="desktop-sidebar-hint">Клавиши 1–2 — разделы · Esc — назад</div>
+        <div className="desktop-sidebar-hint">Клавиши 1–5 — разделы · Esc — назад</div>
       </div>
     </aside>
   );
