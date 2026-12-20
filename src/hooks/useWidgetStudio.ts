@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react';
 import { Alert, Platform } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 
 import { registerMemoryCacheReset } from '@/services/memoryCaches';
 import { CONFIG_KEYS } from '@/types/config';
@@ -18,24 +17,28 @@ import {
   WIDGET_CATALOG_LABELS,
   type WidgetDraft,
   type WidgetFamily,
-  type WidgetHolidayAppearance,
-  type WidgetStatsAppearance,
   type WidgetStudioSettings,
-  type WidgetTimerAppearance,
 } from '@/types/widgets';
 import { getConfig, setConfig } from '@/services/database';
-import { pickImageAssets } from '@/utils/pickImageAssets';
-import { persistWidgetBackground, removeWidgetBackground } from '@/utils/widgetBackground';
+import { removeWidgetBackground } from '@/utils/widgetBackground';
 import { logger } from '@/utils/logger';
 import {
   parseWidgetStudioSettings,
   serializeWidgetStudioSettings,
+  widgetBackgroundUris,
 } from '@/utils/widgetStudio';
-import { refreshHomeWidgets } from '@/utils/timerWidget';
-import { homeWidgetName, WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+import { homeWidgetName } from '@/utils/widgetDraft';
+import { resolveWidgetBackgroundImage } from '@/utils/widgetBackgroundCrop';
+import { sweepHomeWidgetCrops } from '@/utils/timerWidget';
+import {
+  enqueuePendingPin,
+  loadWidgetInstanceStore,
+  saveWidgetInstanceStore,
+  widgetInstanceUris,
+} from '@/utils/widgetInstances';
+import { designSizeForHomeWidget, isHomeWidgetName } from '@/utils/widgetShape';
 import { requestPinWidget } from '@/utils/widgetPin';
 
-let refreshHandle: ReturnType<typeof setTimeout> | null = null;
 let studioWriteChain: Promise<void> = Promise.resolve();
 let studioCache: WidgetStudioSettings | null = null;
 
@@ -74,51 +77,14 @@ function enqueueStudioWrite(work: () => Promise<void>): Promise<void> {
   return next;
 }
 
-function scheduleHomeWidgetRefresh() {
-  if (refreshHandle) {
-    clearTimeout(refreshHandle);
-  }
-  refreshHandle = setTimeout(() => {
-    void refreshHomeWidgets();
-  }, 450);
-}
-
 interface UseWidgetStudioResult {
   isLoading: boolean;
   settings: WidgetStudioSettings;
   setFamily: (family: WidgetFamily) => Promise<void>;
   updateSettings: (partial: Partial<WidgetStudioSettings>) => Promise<void>;
-  updateTimer: (partial: Partial<WidgetTimerAppearance>) => Promise<void>;
-  updateHoliday: (partial: Partial<WidgetHolidayAppearance>) => Promise<void>;
-  updateStats: (partial: Partial<WidgetStatsAppearance>) => Promise<void>;
-  pickBackground: (family: WidgetFamily) => Promise<void>;
-  clearBackground: (family: WidgetFamily) => Promise<void>;
-  setFlexibleDotGrid: (value: boolean) => Promise<void>;
-  setFlexibleStats: (value: boolean) => Promise<void>;
   saveWidget: (draft: WidgetDraft, savedId?: string | null) => Promise<string>;
   deleteSavedWidget: (id: string) => Promise<void>;
   pinWidget: (draft: WidgetDraft) => Promise<void>;
-}
-
-function appearanceUri(
-  settings: WidgetStudioSettings,
-  family: WidgetFamily,
-): string | null {
-  return settings[family].backgroundImageUri;
-}
-
-function withBackgroundUri(
-  current: WidgetStudioSettings,
-  family: WidgetFamily,
-  uri: string | null,
-): WidgetStudioSettings {
-  if (family === 'timer') {
-    return { ...current, timer: { ...current.timer, backgroundImageUri: uri } };
-  }
-  if (family === 'holiday') {
-    return { ...current, holiday: { ...current.holiday, backgroundImageUri: uri } };
-  }
-  return { ...current, stats: { ...current.stats, backgroundImageUri: uri } };
 }
 
 function useWidgetStudioController(): UseWidgetStudioResult {
@@ -138,7 +104,6 @@ function useWidgetStudioController(): UseWidgetStudioResult {
     await enqueueStudioWrite(() =>
       setConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA, serializeWidgetStudioSettings(next)),
     );
-    scheduleHomeWidgetRefresh();
   }, []);
 
   useEffect(() => {
@@ -175,83 +140,6 @@ function useWidgetStudioController(): UseWidgetStudioResult {
   const setFamily = useCallback(
     async (family: WidgetFamily) => {
       await persist((current) => ({ ...current, family }));
-    },
-    [persist],
-  );
-
-  const updateTimer = useCallback(
-    async (partial: Partial<WidgetTimerAppearance>) => {
-      await persist((current) => ({ ...current, timer: { ...current.timer, ...partial } }));
-    },
-    [persist],
-  );
-
-  const updateHoliday = useCallback(
-    async (partial: Partial<WidgetHolidayAppearance>) => {
-      await persist((current) => ({ ...current, holiday: { ...current.holiday, ...partial } }));
-    },
-    [persist],
-  );
-
-  const updateStats = useCallback(
-    async (partial: Partial<WidgetStatsAppearance>) => {
-      await persist((current) => ({ ...current, stats: { ...current.stats, ...partial } }));
-    },
-    [persist],
-  );
-
-  const pickBackground = useCallback(
-    async (family: WidgetFamily) => {
-      try {
-        const assets = await pickImageAssets({
-          source: 'library',
-          deniedMessage: 'Разрешите доступ к галерее, чтобы выбрать фон виджета',
-          picker: {
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            allowsMultipleSelection: false,
-            quality: 0.85,
-          },
-        });
-        const sourceUri = assets?.[0]?.uri ?? null;
-        if (!sourceUri) {
-          return;
-        }
-
-        const savedUri = await persistWidgetBackground(sourceUri);
-        const previous = appearanceUri(settingsRef.current, family);
-        await persist((current) => withBackgroundUri(current, family, savedUri));
-        try {
-          await removeWidgetBackground(previous);
-        } catch (error) {
-          logger.error('Не удалось удалить прежний фон виджета', error);
-        }
-      } catch (error) {
-        logger.error('Не удалось выбрать фон виджета', error);
-        Alert.alert('Ошибка', 'Не получилось сохранить фото для виджета');
-      }
-    },
-    [persist],
-  );
-
-  const clearBackground = useCallback(
-    async (family: WidgetFamily) => {
-      const previous = appearanceUri(settingsRef.current, family);
-      await persist((current) => withBackgroundUri(current, family, null));
-      await removeWidgetBackground(previous);
-    },
-    [persist],
-  );
-
-  const setFlexibleDotGrid = useCallback(
-    async (flexibleDotGrid: boolean) => {
-      await persist((current) => ({ ...current, flexibleDotGrid }));
-    },
-    [persist],
-  );
-
-  const setFlexibleStats = useCallback(
-    async (flexibleStats: boolean) => {
-      await persist((current) => ({ ...current, flexibleStats }));
     },
     [persist],
   );
@@ -296,19 +184,18 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         savedWidgets: current.savedWidgets.filter((widget) => widget.id !== id),
       }));
       const uri = removed?.backgroundImageUri;
-      if (!uri) {
-        return;
+      if (uri) {
+        const instances = await loadWidgetInstanceStore();
+        const stillUsed = [...widgetBackgroundUris(settingsRef.current), ...widgetInstanceUris(instances)].includes(
+          uri,
+        );
+        if (!stillUsed) {
+          await removeWidgetBackground(uri);
+        }
       }
-      const stillUsed = [
-        settingsRef.current.timer.backgroundImageUri,
-        settingsRef.current.holiday.backgroundImageUri,
-        settingsRef.current.stats.backgroundImageUri,
-        ...settingsRef.current.savedWidgets.map((widget) => widget.backgroundImageUri),
-        ...Object.values(settingsRef.current.pinned).map((draft) => draft?.backgroundImageUri),
-      ].includes(uri);
-      if (!stillUsed) {
-        await removeWidgetBackground(uri);
-      }
+      await sweepHomeWidgetCrops().catch((error) => {
+        logger.error('Не удалось убрать старые кадры виджета', error);
+      });
     },
     [persist],
   );
@@ -316,17 +203,28 @@ function useWidgetStudioController(): UseWidgetStudioResult {
   const pinWidget = useCallback(
     async (draft: WidgetDraft) => {
       const widgetName = homeWidgetName(draft.catalogId, draft.size);
-      await persist((current) => ({
-        ...current,
-        pinned: { ...current.pinned, [widgetName]: { ...draft } },
-      }));
+      if (!isHomeWidgetName(widgetName)) {
+        Alert.alert('Не получилось поставить', 'Этот виджет нельзя положить на рабочий стол.');
+        return;
+      }
+      const size = designSizeForHomeWidget(widgetName);
+      if (draft.backgroundImageUri) {
+        await resolveWidgetBackgroundImage({
+          uri: draft.backgroundImageUri,
+          focusX: draft.backgroundFocusX,
+          focusY: draft.backgroundFocusY,
+          widthDp: size.width,
+          heightDp: size.height,
+        });
+      }
+      const store = await loadWidgetInstanceStore();
+      await saveWidgetInstanceStore(enqueuePendingPin(store, widgetName, draft));
 
       if (Platform.OS !== 'android') {
         Alert.alert('Рабочий стол', 'Виджет на домашний экран пока ставится только на Android.');
         return;
       }
 
-      const size = WIDGET_SIZE_DP[draft.size];
       try {
         const result = await requestPinWidget(widgetName, size.width, size.height);
         if (result === 'pinned') {
@@ -351,7 +249,7 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         );
       }
     },
-    [persist],
+    [],
   );
 
   return {
@@ -359,13 +257,6 @@ function useWidgetStudioController(): UseWidgetStudioResult {
     settings,
     setFamily,
     updateSettings,
-    updateTimer,
-    updateHoliday,
-    updateStats,
-    pickBackground,
-    clearBackground,
-    setFlexibleDotGrid,
-    setFlexibleStats,
     saveWidget,
     deleteSavedWidget,
     pinWidget,

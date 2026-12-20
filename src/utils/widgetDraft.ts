@@ -113,6 +113,8 @@ const HOME_WIDGET_NAMES: HomeWidgetName[] = [
   'TimerFrame',
   'TimerLinear',
   'TimerDotGrid',
+  'TimerDotGridSmall',
+  'TimerDotGridTall',
   'HolidayWidget',
   'HolidayWidgetStrip',
   'StatsWidget',
@@ -194,6 +196,12 @@ export function homeWidgetName(
     case 'linear':
       return 'TimerLinear';
     case 'dotGrid':
+      if (size === 'small') {
+        return 'TimerDotGridSmall';
+      }
+      if (size === 'tall') {
+        return 'TimerDotGridTall';
+      }
       return 'TimerDotGrid';
     case 'holiday':
       return size === 'strip' ? 'HolidayWidgetStrip' : 'HolidayWidget';
@@ -214,6 +222,8 @@ export function catalogIdForHomeWidget(name: string): WidgetCatalogId | null {
     case 'TimerLinear':
       return 'linear';
     case 'TimerDotGrid':
+    case 'TimerDotGridSmall':
+    case 'TimerDotGridTall':
       return 'dotGrid';
     case 'HolidayWidget':
     case 'HolidayWidgetStrip':
@@ -271,6 +281,20 @@ function clampDim(value: unknown, fallback: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+export function sanitizeWidgetBackgroundUri(value: unknown): string | null {
+  if (typeof value !== 'string' || !value) {
+    return null;
+  }
+  const normalized = value.startsWith('/') ? `file://${value}` : value;
+  if (!normalized.startsWith('file://')) {
+    return null;
+  }
+  if (normalized.includes('..')) {
+    return null;
+  }
+  return normalized.includes('/widget-background/') ? normalized : null;
+}
+
 function clampFocus(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return DEFAULT_BACKGROUND_FOCUS;
@@ -310,7 +334,7 @@ export function parseWidgetDraft(raw: unknown, fallback?: WidgetDraft): WidgetDr
         : base.frameShowHoliday,
     cellShape: pick(source.cellShape, ['circle', 'heart'], base.cellShape),
     colorChoice: parseColorChoice(source.colorChoice),
-    backgroundImageUri: typeof source.backgroundImageUri === 'string' ? source.backgroundImageUri : null,
+    backgroundImageUri: sanitizeWidgetBackgroundUri(source.backgroundImageUri),
     backgroundDim: clampDim(source.backgroundDim, base.backgroundDim),
     backgroundFocusX: clampFocus(source.backgroundFocusX),
     backgroundFocusY: clampFocus(source.backgroundFocusY),

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { FlexWidget, ImageWidget, OverlapWidget, type ImageWidgetSource } from 'react-native-android-widget';
 
 import { getBackgroundScrimColor } from '@/utils/timerBackground';
-import { normalizeWidgetImageUri } from '@/utils/widgetBackgroundCrop';
+import { sanitizeWidgetBackgroundUri } from '@/utils/widgetDraft';
 import { widgetImageDp } from '@/utils/widgetLayout';
 import type { WidgetColor } from '@/utils/widgetStudio';
 
@@ -23,7 +23,7 @@ export function WidgetFace({
   exactSize?: boolean;
   children: ReactNode;
 }) {
-  const uri = normalizeWidgetImageUri(imageUri);
+  const uri = sanitizeWidgetBackgroundUri(imageUri);
   const box = exactSize
     ? { width, height }
     : { width: 'match_parent' as const, height: 'match_parent' as const };

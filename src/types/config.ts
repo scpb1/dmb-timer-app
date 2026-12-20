@@ -33,6 +33,8 @@ export const CONFIG_KEYS = {
   CUSTOM_TIMERS_DATA: 'custom_timers_data',
   /** Настройки виджетов рабочего стола */
   WIDGET_STUDIO_DATA: 'widget_studio_data',
+  /** Снимки оформления экземпляров на рабочем столе, ключ — widgetId */
+  WIDGET_INSTANCE_DATA: 'widget_instance_data',
   ACTIVE_TIMER_ID: 'active_timer_id',
   SERVICE_SUMMARY_AUTO_SHOWN_DATE: 'service_summary_auto_shown_date',
   /** +1 при каждом фокусе главного экрана с таймером */

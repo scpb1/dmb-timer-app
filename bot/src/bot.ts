@@ -27,6 +27,7 @@ import {
   onEventBack,
   onEventCatalog,
   onEventDelete,
+  onEventEdit,
   onEventPickCatalog,
   onHolidaysCommand,
   showPrivateNearest,
@@ -159,6 +160,7 @@ export function createBot(): Bot<BotContext> {
   bot.callbackQuery('settings:back', onSettingsBack);
   bot.callbackQuery('event:add_all', onEventAddAll);
   bot.callbackQuery('event:delete', onEventDelete);
+  bot.callbackQuery('event:edit', onEventEdit);
   bot.callbackQuery('event:back', onEventBack);
   bot.callbackQuery(/^event:pick:/, async (ctx) => {
     await onEventPickCatalog(ctx, ctx.callbackQuery.data.slice('event:pick:'.length));

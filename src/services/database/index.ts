@@ -118,6 +118,19 @@ export async function getConfigsReadOnly(keys: readonly string[]): Promise<Recor
   }
 }
 
+/** Пишет config отдельным соединением: headless-задача виджета не держит initDatabase. */
+export async function setConfigIsolated(key: string, value: string): Promise<void> {
+  const profile = await getActiveDatabaseProfile();
+  const fileName = DATABASE_FILES[profile];
+  const db = await SQLite.openDatabaseAsync(fileName, { useNewConnection: true });
+  try {
+    await db.execAsync('PRAGMA busy_timeout = 4000;');
+    await db.runAsync('INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)', [key, value]);
+  } finally {
+    await db.closeAsync().catch(() => undefined);
+  }
+}
+
 /** Открывает активный профиль БД: основную или тестовую */
 export async function initDatabase(): Promise<void> {
   try {

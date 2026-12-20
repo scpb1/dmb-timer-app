@@ -1,7 +1,7 @@
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
 import type { WidgetPreviewSize } from '@/types/widgets';
-import { inferWidgetPreviewSize, WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
 import { WIDGET_PADDING, scaleWidgetPx, widgetContentScale } from '@/utils/widgetLayout';
 import type { NativeWidgetColors } from '@/utils/widgetStudio';
 import { WidgetFace } from '@/widgets/WidgetFace';
@@ -260,11 +260,10 @@ function StatsWidgetBody({
 export function layoutSizeToStatsLayout(
   size: WidgetPreviewSize,
   solo: boolean,
-  viewport?: { width: number; height: number },
+  _viewport?: { width: number; height: number },
 ): NativeStatsLayout {
   if (solo) {
     return 'solo';
   }
-  const inferred = viewport ? inferWidgetPreviewSize(viewport.width, viewport.height) : size;
-  return inferred === 'tall' ? 'tall' : 'wide';
+  return size === 'tall' ? 'tall' : 'wide';
 }

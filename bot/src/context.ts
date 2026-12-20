@@ -11,6 +11,9 @@ export type Step =
   | 'event_custom'
   | 'event_date'
   | 'event_delete'
+  | 'event_delete_confirm'
+  | 'event_edit'
+  | 'event_edit_value'
   | 'names'
   | 'service_dates'
   | 'timezone';
@@ -23,6 +26,9 @@ export interface SessionData {
   pendingEventName?: string;
   pendingCatalogId?: string;
   pendingEnlistment?: string;
+  pendingEditEventId?: string;
+  pendingDeleteNumbers?: number[];
+  pendingCatalogStartId?: string;
   deleteMessageIds?: number[];
   /** После «Проверить подписку»: даты, пояс, затем имена */
   subOnboarding?: boolean;
@@ -45,6 +51,9 @@ export function resetStep(ctx: BotContext): void {
   ctx.session.pendingEventName = undefined;
   ctx.session.pendingCatalogId = undefined;
   ctx.session.pendingEnlistment = undefined;
+  ctx.session.pendingEditEventId = undefined;
+  ctx.session.pendingDeleteNumbers = undefined;
+  ctx.session.pendingCatalogStartId = undefined;
   ctx.session.deleteMessageIds = undefined;
   ctx.session.subOnboarding = undefined;
   ctx.session.timezoneSource = undefined;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
-import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { StackScreenProps } from '@react-navigation/stack';
 
@@ -82,9 +82,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
   const flexible =
     saved?.flexibleSizes ??
     route.params.flexible ??
-    (route.params.catalogId === 'dotGrid' ||
-      route.params.catalogId === 'stats' ||
-      route.params.catalogId === 'holiday');
+    route.params.catalogId === 'holiday';
   const sessionKey = route.params.savedId
     ? `${route.params.catalogId}:${route.params.savedId}`
     : `${route.params.catalogId}:new:${flexible ? 'flex' : 'fixed'}`;
@@ -135,7 +133,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
     draft != null
       ? widgetDraftUpcomingPinnedRef(draft) ?? upcomingPinOptions[0]?.value ?? null
       : null;
-  const maxWidth = Dimensions.get('window').width - layout.screenPadding * 2;
+  const maxWidth = useWindowDimensions().width - layout.screenPadding * 2;
   const title = WIDGET_CATALOG_LABELS[route.params.catalogId];
 
   const colorOptions = useMemo(
@@ -194,6 +192,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
                 remainingBreakdown={remainingBreakdown}
                 upcomingItem={needsUpcoming && upcomingLoading ? null : widgetUpcomingItem}
                 frameUpcoming={draft.catalogId === 'frame' ? frameUpcoming : null}
+                percentDecimalPlaces={timer.settings.percentDecimalPlaces}
               />
             ) : (
               <EditorPreviewSlot draft={draft}>
@@ -332,10 +331,15 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
                 { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
               ]}
               onPress={() => {
-                void studio.saveWidget(draft, session?.savedId).then((id) => {
-                  bindSaved(id);
-                  Alert.alert('Сохранено', 'Виджет лежит в разделе «Свои виджеты».');
-                });
+                void studio
+                  .saveWidget(draft, session?.savedId)
+                  .then((id) => {
+                    bindSaved(id);
+                    Alert.alert('Сохранено', 'Виджет лежит в разделе «Свои виджеты».');
+                  })
+                  .catch(() => {
+                    Alert.alert('Ошибка', 'Не получилось сохранить виджет');
+                  });
               }}
               accessibilityRole="button"
               accessibilityLabel="Сохранить"

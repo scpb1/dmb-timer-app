@@ -8,7 +8,10 @@ import {
   buildDisplayEvents,
   catalogDate,
   catalogIdFromStartPayload,
+  catalogLineHint,
+  catalogMessages,
   emptyEvents,
+  formatCatalogLine,
   withCatalogDisabled,
   withCatalogEnabled,
 } from './events';
@@ -93,6 +96,32 @@ test('ссылка /start добавляет событие по id', () => {
   assert.equal(catalogIdFromStartPayload('ce_k32'), 'k32');
   assert.equal(catalogIdFromStartPayload('ce_k79'), 'k21');
   assert.equal(catalogIdFromStartPayload('ce_нет'), undefined);
+});
+
+test('в других событиях нет «доля срока», а дни в скобках только если имя само не говорит', () => {
+  const poker = KNOWN_EVENTS.find((item) => item.id === 'k02');
+  const threeFifty = KNOWN_EVENTS.find((item) => item.id === 'k04');
+  const fiftyService = KNOWN_EVENTS.find((item) => item.id === 'k12');
+  const fivePercent = KNOWN_EVENTS.find((item) => item.id === 'k77');
+  const quarter = KNOWN_EVENTS.find((item) => item.id === 'k21');
+  const vodka = KNOWN_EVENTS.find((item) => item.id === 'k58');
+  assert.ok(poker && threeFifty && fiftyService && fivePercent && quarter && vodka);
+  assert.equal(catalogLineHint(poker), '7 дней после призыва');
+  assert.equal(catalogLineHint(threeFifty), null);
+  assert.equal(catalogLineHint(fiftyService), null);
+  assert.equal(catalogLineHint(fivePercent), null);
+  assert.equal(catalogLineHint(quarter), null);
+  assert.equal(catalogLineHint(vodka), '50 дней до дембеля');
+  assert.equal(formatCatalogLine(poker, undefined, 1), '1. <b>Малая кочерга</b> (7 дней после призыва)');
+  assert.equal(formatCatalogLine(threeFifty, undefined, 2), '2. <b>350 дней до дембеля</b>');
+  assert.equal(formatCatalogLine(fivePercent, undefined, 15), '15. <b>5%</b>');
+  const enlistment = new Date(2024, 0, 1);
+  const demobilization = addDays(enlistment, 365);
+  const catalog = catalogMessages(availableCatalogEvents(emptyEvents(), enlistment, demobilization));
+  const text = catalog.parts.join('\n');
+  assert.ok(text.includes('1. '));
+  assert.ok(!text.includes('доля срока'));
+  assert.ok(text.includes('Несколько номеров можно через запятую или пробел, например 1, 15, 18'));
 });
 
 test('огромный срок не раздувает автоматические события', () => {

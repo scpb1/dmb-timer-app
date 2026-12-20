@@ -33,6 +33,8 @@ export type HomeWidgetName =
   | 'TimerFrame'
   | 'TimerLinear'
   | 'TimerDotGrid'
+  | 'TimerDotGridSmall'
+  | 'TimerDotGridTall'
   | 'HolidayWidget'
   | 'HolidayWidgetStrip'
   | 'StatsWidget'

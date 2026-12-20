@@ -1,7 +1,7 @@
 import { FlexWidget, SvgWidget, TextWidget } from 'react-native-android-widget';
 
 import type { WidgetPreviewSize } from '@/types/widgets';
-import { inferWidgetPreviewSize, WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
 import {
   WIDGET_GLYPH_SIZE,
   WIDGET_GLYPH_SIZE_SMALL,
@@ -47,6 +47,7 @@ export function HolidayWidget(props: NativeHolidayWidgetProps) {
 }
 
 function HolidayWidgetBody({
+  layoutSize,
   width,
   height,
   name,
@@ -61,7 +62,6 @@ function HolidayWidgetBody({
   const onPhoto = Boolean(backgroundImageUri);
   const ink = nativeWidgetTextStyle({ text, muted }, onPhoto, 'text');
   const dim = nativeWidgetTextStyle({ text, muted }, onPhoto, 'muted');
-  const layoutSize = inferWidgetPreviewSize(width, height);
   const compact = layoutSize === 'small';
   const scale = widgetContentScale(width, height, compact ? WIDGET_SIZE_DP.small : WIDGET_SIZE_DP.strip);
 

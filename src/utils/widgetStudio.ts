@@ -1,5 +1,3 @@
-import { startOfDay } from 'date-fns';
-
 import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import {
@@ -24,7 +22,12 @@ import {
   type WidgetTimerAppearance,
 } from '@/types/widgets';
 import { getColorTheme } from '@/theme/themes';
-import { parsePinnedMap, parseSavedWidget, previewFrameSizeFromGrid } from '@/utils/widgetDraft';
+import {
+  parsePinnedMap,
+  parseSavedWidget,
+  previewFrameSizeFromGrid,
+  sanitizeWidgetBackgroundUri,
+} from '@/utils/widgetDraft';
 import {
   resolveTimerUpcomingItem,
   type TimerUpcomingItem,
@@ -56,11 +59,8 @@ function parseSurface(
 ): WidgetSurfaceAppearance {
   const legacyPhoto = (raw as { tone?: unknown } | undefined)?.tone === 'photo';
   const uri =
-    typeof raw?.backgroundImageUri === 'string'
-      ? raw.backgroundImageUri
-      : legacyPhoto
-        ? fallback.backgroundImageUri
-        : null;
+    sanitizeWidgetBackgroundUri(raw?.backgroundImageUri) ??
+    (legacyPhoto ? sanitizeWidgetBackgroundUri(fallback.backgroundImageUri) : null);
 
   const focus = (value: unknown, fallbackFocus: number) => {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -213,25 +213,6 @@ export function resolveFrameWidgetUpcoming(
     return null;
   }
   return resolveWidgetUpcomingItem(draft, events, holidays, now);
-}
-
-export function resolveWidgetHoliday(
-  holidays: DisplayHoliday[],
-  appearance: WidgetHolidayAppearance,
-  now: Date = new Date(),
-): DisplayHoliday | null {
-  const upcoming = holidays
-    .filter((holiday) => startOfDay(holiday.date) >= startOfDay(now))
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-  if (appearance.mode === 'pinned' && appearance.pinnedHolidayId) {
-    const pinned = holidays.find((holiday) => holiday.id === appearance.pinnedHolidayId);
-    if (pinned) {
-      return pinned;
-    }
-  }
-
-  return upcoming[0] ?? holidays[0] ?? null;
 }
 
 const PREVIEW_GRID_WIDTH = 320;

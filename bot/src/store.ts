@@ -738,22 +738,26 @@ export async function deletePendingFeedback(id: string): Promise<void> {
   await query('DELETE FROM pending_feedback WHERE id = $1::bigint', [id]);
 }
 
-export async function findUserByUsername(username: string): Promise<UserRecord | undefined> {
+export async function findUsersByUsername(username: string): Promise<UserRecord[]> {
   const needle = username.replace(/^@/, '').trim().toLowerCase();
   if (!needle) {
-    return undefined;
+    return [];
   }
   const result = await query<UserRow>(
     `
     SELECT * FROM users
     WHERE lower(regexp_replace(coalesce(username, ''), '^@', '')) = $1
     ORDER BY updated_at DESC
-    LIMIT 1
+    LIMIT 3
     `,
     [needle],
   );
-  const row = result.rows[0];
-  return row ? mapUser(row) : undefined;
+  return result.rows.map(mapUser);
+}
+
+export async function findUserByUsername(username: string): Promise<UserRecord | undefined> {
+  const users = await findUsersByUsername(username);
+  return users.length === 1 ? users[0] : undefined;
 }
 
 export async function getUser(telegramId: number): Promise<UserRecord | undefined> {
@@ -788,7 +792,11 @@ export async function listChats(): Promise<ChatRecord[]> {
 }
 
 /** Чаты, которым в этот час ещё есть что отправить. Остальных не таскаем вместе с участниками. */
-export async function listChatsDue(todayKey: string, hourNow: number, tomorrowHour: number): Promise<ChatRecord[]> {
+export async function listChatsDue(
+  todayKey: string,
+  hourNow: number,
+  minuteNow = 0,
+): Promise<ChatRecord[]> {
   const result = await query<ChatRow>(
     `
     ${CHAT_SELECT}
@@ -796,21 +804,29 @@ export async function listChatsDue(todayKey: string, hourNow: number, tomorrowHo
       AND (
         (
           c.digest_schedule_kind <> 'never'
-          AND $2::int >= c.digest_hour
+          AND (
+            $2::int > c.digest_hour
+            OR ($2::int = c.digest_hour AND $3::int >= c.digest_minute)
+          )
           AND c.last_digest_on IS DISTINCT FROM $1
         )
         OR (
           c.events_schedule_kind <> 'never'
           AND (
-            ($2::int >= c.events_hour AND c.last_milestone_on IS DISTINCT FROM $1)
-            OR ($2::int >= c.events_hour AND c.last_holiday_on IS DISTINCT FROM $1)
-            OR ($2::int >= $3::int AND c.last_tomorrow_on IS DISTINCT FROM $1)
+            (
+              ($2::int > c.events_hour OR ($2::int = c.events_hour AND $3::int >= c.events_minute))
+              AND c.last_milestone_on IS DISTINCT FROM $1
+            )
+            OR (
+              ($2::int > c.events_hour OR ($2::int = c.events_hour AND $3::int >= c.events_minute))
+              AND c.last_holiday_on IS DISTINCT FROM $1
+            )
           )
         )
       )
     ORDER BY c.chat_id
     `,
-    [todayKey, hourNow, tomorrowHour],
+    [todayKey, hourNow, minuteNow],
   );
   return result.rows.map(mapChat);
 }
@@ -1262,9 +1278,6 @@ export async function markChatMilestone(chatId: number, day: string): Promise<vo
   await markChatDay(chatId, 'lastMilestoneOn', day);
 }
 
-export async function markChatTomorrow(chatId: number, day: string): Promise<void> {
-  await markChatDay(chatId, 'lastTomorrowOn', day);
-}
 
 export async function upsertUser(input: {
   telegramId: number;
@@ -1279,7 +1292,37 @@ export async function upsertUser(input: {
   );
 }
 
+export async function updateUser(
+  telegramId: number,
+  mutate: (current: UserRecord) => UserRecord,
+): Promise<UserRecord | undefined> {
+  return withUserWriteLock(telegramId, () =>
+    withTransaction(async (client) => {
+      const current = await loadUser(client, telegramId, true);
+      if (!current) {
+        return undefined;
+      }
+      const mutated = mutate(current);
+      const next: UserRecord = {
+        ...current,
+        userName: mutated.userName,
+        partnerName: mutated.partnerName,
+        enlistmentDate: mutated.enlistmentDate,
+        demobilizationDate: mutated.demobilizationDate,
+        timeZone: normalizeTimeZone(mutated.timeZone),
+        events: normalizeEvents(mutated.events),
+        updatedAt: nowIso(),
+      };
+      return writeUserProfile(client, next);
+    }),
+  );
+}
+
 export async function saveUser(user: UserRecord): Promise<UserRecord> {
+  const saved = await updateUser(user.telegramId, () => user);
+  if (saved) {
+    return saved;
+  }
   const next = {
     ...user,
     updatedAt: nowIso(),

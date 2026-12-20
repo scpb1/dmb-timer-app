@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -30,6 +30,7 @@ import { logger } from '@/utils/logger';
 import { pickImageAssets } from '@/utils/pickImageAssets';
 import { persistWidgetBackground, removeWidgetBackground } from '@/utils/widgetBackground';
 import { widgetBackgroundUris, previewFrameSize } from '@/utils/widgetStudio';
+import { loadWidgetInstanceStore, widgetInstanceUris } from '@/utils/widgetInstances';
 
 type Props = StackScreenProps<WidgetsStackParamList, 'WidgetBackground'>;
 
@@ -55,7 +56,7 @@ export function WidgetBackgroundScreen({ navigation }: Props) {
   }));
 
   const frame = draft ? previewFrameSize(draft.size) : { width: 1, height: 1 };
-  const previewWidth = Dimensions.get('window').width - layout.screenPadding * 2;
+  const previewWidth = useWindowDimensions().width - layout.screenPadding * 2;
   const previewHeight = Math.max(72, Math.round(previewWidth * (frame.height / frame.width)));
   const aspect = frame.width / frame.height;
 
@@ -66,6 +67,10 @@ export function WidgetBackgroundScreen({ navigation }: Props) {
 
   const dropUriIfUnused = async (uri: string | null) => {
     if (!uri || widgetBackgroundUris(studio.settings).includes(uri)) {
+      return;
+    }
+    const instances = await loadWidgetInstanceStore();
+    if (widgetInstanceUris(instances).includes(uri)) {
       return;
     }
     try {

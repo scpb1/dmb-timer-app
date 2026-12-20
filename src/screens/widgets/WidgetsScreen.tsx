@@ -2,12 +2,12 @@ import { useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -44,16 +44,12 @@ const CATALOG: Record<WidgetFamily, WidgetCatalogId[]> = {
   stats: ['stats', 'statsSolo'],
 };
 
-function hasFlexibleSizes(catalogId: WidgetCatalogId): boolean {
-  return catalogId === 'dotGrid' || catalogId === 'stats' || catalogId === 'holiday';
-}
-
 type Props = StackScreenProps<WidgetsStackParamList, 'WidgetsHome'>;
 
 export function WidgetsScreen({ navigation }: Props) {
   const theme = useAppTheme();
   const studio = useWidgetStudio();
-  const gridWidth = Dimensions.get('window').width - layout.screenPadding * 2;
+  const gridWidth = useWindowDimensions().width - layout.screenPadding * 2;
 
   useFocusEffect(
     useCallback(() => {
@@ -63,9 +59,13 @@ export function WidgetsScreen({ navigation }: Props) {
   const items = CATALOG[studio.settings.family];
 
   const openCatalog = (catalogId: WidgetCatalogId) => {
+    const flexible =
+      catalogId === 'holiday' ||
+      (catalogId === 'dotGrid' && studio.settings.flexibleDotGrid) ||
+      (catalogId === 'stats' && studio.settings.flexibleStats);
     navigation.navigate('WidgetEditor', {
       catalogId,
-      flexible: hasFlexibleSizes(catalogId) || undefined,
+      flexible: flexible || undefined,
     });
   };
 
@@ -80,7 +80,11 @@ export function WidgetsScreen({ navigation }: Props) {
           title={title}
           draft={draft}
           gridWidth={gridWidth}
-          flexibleLabel={hasFlexibleSizes(catalogId)}
+          flexibleLabel={
+            catalogId === 'holiday' ||
+            (catalogId === 'dotGrid' && studio.settings.flexibleDotGrid) ||
+            (catalogId === 'stats' && studio.settings.flexibleStats)
+          }
           onPress={() => openCatalog(catalogId)}
         />
       ),

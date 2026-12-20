@@ -45,6 +45,9 @@ import { forgetDeleteList } from './messaging';
 import {
   addKnownEvent,
   handleDeleteChoice,
+  handleDeleteConfirm,
+  handleEditChoice,
+  handleEditValue,
   replyEvents,
   saveCustomEvent,
   saveKnownDate,
@@ -143,6 +146,18 @@ async function handlePrivateText(ctx: TextContext, text: string): Promise<void> 
   }
   if (ctx.session.step === 'event_delete') {
     await handleDeleteChoice(ctx, user, text);
+    return;
+  }
+  if (ctx.session.step === 'event_delete_confirm') {
+    await handleDeleteConfirm(ctx, user, text);
+    return;
+  }
+  if (ctx.session.step === 'event_edit') {
+    await handleEditChoice(ctx, user, text);
+    return;
+  }
+  if (ctx.session.step === 'event_edit_value') {
+    await handleEditValue(ctx, user, text);
     return;
   }
   if (ctx.session.step === 'names') {

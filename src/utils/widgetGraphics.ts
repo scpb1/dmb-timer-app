@@ -10,6 +10,8 @@ import type { NativeWidgetColors } from '@/utils/widgetStudio';
 
 const LINEAR_SEGMENT_GAP = 2;
 const LINEAR_MIN_SEGMENT_WIDTH = 1.5;
+const DOT_GRID_SVG_CACHE = new Map<string, string>();
+const DOT_GRID_SVG_CACHE_LIMIT = 24;
 
 function linearSegmentGap(segmentCount: number, trackWidth: number): number {
   if (segmentCount <= 1) {
@@ -159,6 +161,21 @@ export function buildDotGridSvg(
   const total = totalUnits ?? segmentCount;
   const count = Math.max(1, total);
   const filled = Math.min(count, Math.max(0, filledCount));
+  const cacheKey = [
+    count,
+    filled,
+    cellShape,
+    colors.accent,
+    colors.muted,
+    layoutSize,
+    mode,
+    viewport?.width ?? '',
+    viewport?.height ?? '',
+  ].join('|');
+  const cached = DOT_GRID_SVG_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
   const emptyStroke = withAlpha(colors.muted, 0.45);
   const frame = viewport ?? { width: layoutSize === 'tall' ? 110 : 250, height: layoutSize === 'tall' ? 250 : 110 };
   const design = WIDGET_SIZE_DP[layoutSize] ?? WIDGET_SIZE_DP.wide;
@@ -200,5 +217,13 @@ export function buildDotGridSvg(
     return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
   }).join('');
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}">${cells}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}">${cells}</svg>`;
+  if (DOT_GRID_SVG_CACHE.size >= DOT_GRID_SVG_CACHE_LIMIT) {
+    const first = DOT_GRID_SVG_CACHE.keys().next().value;
+    if (first) {
+      DOT_GRID_SVG_CACHE.delete(first);
+    }
+  }
+  DOT_GRID_SVG_CACHE.set(cacheKey, svg);
+  return svg;
 }

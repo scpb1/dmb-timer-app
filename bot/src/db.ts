@@ -156,7 +156,11 @@ export async function withTransaction<T>(fn: (client: DbClient) => Promise<T>): 
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('Не откатила транзакцию', rollbackError);
+    }
     throw error;
   } finally {
     client.release();

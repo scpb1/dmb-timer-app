@@ -84,7 +84,11 @@ export function parseRussianMonthName(token: string, today: Date): Date | null {
   if (!month) {
     return null;
   }
-  return startOfMonth(new Date(today.getFullYear(), month - 1, 1));
+  const thisYear = startOfMonth(new Date(today.getFullYear(), month - 1, 1));
+  if (thisYear.getMonth() < today.getMonth()) {
+    return startOfMonth(new Date(today.getFullYear() + 1, month - 1, 1));
+  }
+  return thisYear;
 }
 
 export function defaultMonthAnchor(today: Date): Date {

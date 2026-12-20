@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { WidgetPreview as AndroidWidgetPreview } from 'react-native-android-widget';
 import { SvgXml } from 'react-native-svg';
@@ -27,21 +27,7 @@ interface HomeWidgetPreviewProps {
 }
 
 export function HomeWidgetPreview({ name, models, width, height }: HomeWidgetPreviewProps) {
-  const cacheKey = useMemo(
-    () =>
-      JSON.stringify({
-        name,
-        width,
-        height,
-        timer: models.timers[name] ?? models.timers.TimerCircular,
-        holiday: models.holiday,
-        stats: models.stats,
-        statsSolo: models.statsSolo,
-      }),
-    [name, width, height, models],
-  );
-
-  const renderWidget = useCallback(() => homeWidgetElement(name, models), [cacheKey, models, name]);
+  const renderWidget = useCallback(() => homeWidgetElement(name, models), [models, name]);
 
   if (Platform.OS === 'android' && isAndroidWidgetAvailable()) {
     return (

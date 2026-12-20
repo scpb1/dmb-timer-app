@@ -23,8 +23,9 @@ export type { CatalogKind, CatalogEvent } from './knownEvents';
 export { GRADUATION_EVENT_ID, KNOWN_EVENTS, OATH_EVENT_ID };
 
 export const EVENT_NAME_MAX_LENGTH = 80;
+export const CUSTOM_EVENTS_MAX = 100;
 export const ADD_CATALOG_PAYLOAD_PREFIX = 'ce_';
-export { TELEGRAM_MESSAGE_LIMIT };
+export const ANCHOR_EVENT_IDS = new Set(['k01', 'k76']);
 
 export interface SavedEvent {
   id: string;
@@ -47,7 +48,6 @@ export interface DisplayEvent {
   date: Date;
   isPast: boolean;
   removable: boolean;
-  keep: boolean;
 }
 
 const catalogById = new Map<string, CatalogEvent>();
@@ -89,26 +89,33 @@ export function normalizeEvents(value: unknown): EventsStorage {
   if (!isPlainRecord(value)) {
     return emptyEvents();
   }
-  const addedCatalogIds = value.addedCatalogIds;
-  const customEvents = value.customEvents;
-  if (!Array.isArray(addedCatalogIds) || !Array.isArray(customEvents)) {
-    return emptyEvents();
-  }
-  const hiddenRaw = value.hiddenCatalogIds;
   const datesRaw = value.catalogDates;
   const catalogDates: Record<string, string> = {};
   if (isPlainRecord(datesRaw)) {
-    for (const [rawId, date] of Object.entries(datesRaw)) {
+    const entries = Object.entries(datesRaw).sort(([left], [right]) => {
+      const leftCanonical = left === resolveCatalogId(left) ? 1 : 0;
+      const rightCanonical = right === resolveCatalogId(right) ? 1 : 0;
+      return leftCanonical - rightCanonical;
+    });
+    for (const [rawId, date] of entries) {
       if (typeof date !== 'string' || !fromIsoDay(date)) {
         continue;
       }
-      catalogDates[resolveCatalogId(rawId)] = date;
+      const canonical = resolveCatalogId(rawId);
+      if (!findKnownEventById(canonical)) {
+        continue;
+      }
+      if (catalogDates[canonical] && rawId !== canonical) {
+        continue;
+      }
+      catalogDates[canonical] = date;
     }
   }
+  const customRaw = Array.isArray(value.customEvents) ? value.customEvents : [];
   return {
-    addedCatalogIds: uniqueIds(addedCatalogIds),
-    hiddenCatalogIds: uniqueIds(Array.isArray(hiddenRaw) ? hiddenRaw : []),
-    customEvents: customEvents.filter(isSavedEvent),
+    addedCatalogIds: uniqueIds(Array.isArray(value.addedCatalogIds) ? value.addedCatalogIds : []),
+    hiddenCatalogIds: uniqueIds(Array.isArray(value.hiddenCatalogIds) ? value.hiddenCatalogIds : []),
+    customEvents: customRaw.filter(isSavedEvent).slice(0, CUSTOM_EVENTS_MAX),
     catalogDates,
   };
 }
@@ -188,11 +195,12 @@ export function withCatalogDisabled(storage: EventsStorage, id: string): EventsS
   };
 }
 
-export function isBetweenService(date: Date, enlistment: Date, demobilization: Date): boolean {
-  const day = startOfDay(date);
-  const enlist = startOfDay(enlistment);
-  const demob = startOfDay(demobilization);
-  return day > enlist && day < demob;
+/** Свои события и присяга можно ставить и на день призыва, и на день дембеля. */
+export function isOnServiceSpan(date: Date, enlistment: Date, demobilization: Date): boolean {
+  const day = startOfDay(date).getTime();
+  const enlist = startOfDay(enlistment).getTime();
+  const demob = startOfDay(demobilization).getTime();
+  return day >= enlist && day <= demob;
 }
 
 export function catalogDateFits(
@@ -222,30 +230,42 @@ export function addCalendarMonthsClamped(base: Date, months: number): Date {
   return startOfDay(new Date(first.getFullYear(), first.getMonth(), day));
 }
 
-export function formatCatalogLine(item: CatalogEvent, botUsername?: string): string {
+export function catalogLineHint(item: CatalogEvent): string | null {
+  if (item.kind === 'dpp' && item.days !== undefined) {
+    const hint = `${formatDays(item.days)} после призыва`;
+    return nameAlreadyStatesDays(item.name, item.days) ? null : hint;
+  }
+  if (item.kind === 'ddd' && item.days !== undefined) {
+    const hint = `${formatDays(item.days)} до дембеля`;
+    return nameAlreadyStatesDays(item.name, item.days) ? null : hint;
+  }
+  if (item.kind === 'equator') {
+    return 'половина службы';
+  }
+  if (item.kind === 'month' && item.months !== undefined) {
+    return 'тот же день месяца';
+  }
+  if (item.kind === 'demobMonth') {
+    return 'месяц до дембеля';
+  }
+  return null;
+}
+
+function nameAlreadyStatesDays(name: string, days: number): boolean {
+  return normalizeEventName(name).includes(normalizeEventName(formatDays(days)));
+}
+
+export function formatCatalogLine(item: CatalogEvent, botUsername?: string, number?: number): string {
   const title = escapeHtml(item.name);
   const name = botUsername
     ? `<a href="${catalogAddUrl(botUsername, item.id)}"><b>${title}</b></a>`
     : `<b>${title}</b>`;
-  if (item.kind === 'dpp' && item.days !== undefined) {
-    return `${name} (${escapeHtml(formatDays(item.days))} после призыва)`;
+  const labeled = number !== undefined ? `${number}. ${name}` : name;
+  const hint = catalogLineHint(item);
+  if (!hint) {
+    return labeled;
   }
-  if (item.kind === 'ddd' && item.days !== undefined) {
-    return `${name} (${escapeHtml(formatDays(item.days))} до дембеля)`;
-  }
-  if (item.kind === 'equator') {
-    return `${name} (половина службы)`;
-  }
-  if (item.kind === 'share' && item.share !== undefined) {
-    return `${name} (доля срока)`;
-  }
-  if (item.kind === 'month' && item.months !== undefined) {
-    return `${name} (тот же день месяца)`;
-  }
-  if (item.kind === 'demobMonth') {
-    return `${name} (месяц до дембеля)`;
-  }
-  return name;
+  return `${labeled} (${escapeHtml(hint)})`;
 }
 
 export function catalogAddUrl(botUsername: string, id: string): string {
@@ -269,7 +289,7 @@ export function availableCatalogEvents(
   if (!enlistment || !demobilization) {
     return [];
   }
-  const items: CatalogEvent[] = [];
+  const items: Array<{ item: CatalogEvent; time: number }> = [];
   for (const item of KNOWN_EVENTS) {
     if (isAskCatalogEvent(item) || isCatalogEnabled(item, storage)) {
       continue;
@@ -278,20 +298,18 @@ export function availableCatalogEvents(
     if (!date || !catalogDateFits(item, date, enlistment, demobilization)) {
       continue;
     }
-    items.push(item);
+    items.push({ item, time: date.getTime() });
   }
-  return items.sort((a, b) => {
-    const left = catalogDate(a, enlistment, demobilization)?.getTime() ?? 0;
-    const right = catalogDate(b, enlistment, demobilization)?.getTime() ?? 0;
-    return left - right || a.name.localeCompare(b.name, 'ru');
-  });
+  return items
+    .sort((a, b) => a.time - b.time || a.item.name.localeCompare(b.item.name, 'ru'))
+    .map((entry) => entry.item);
 }
 
 export function catalogMessages(
   items: CatalogEvent[],
   botUsername?: string,
 ): { parts: string[]; fitsOne: boolean; length: number } {
-  const lines = items.map((item) => formatCatalogLine(item, botUsername));
+  const lines = items.map((item, index) => formatCatalogLine(item, botUsername, index + 1));
   const header = '<b>Я знаю эти события:</b>\n\n';
   const footer = catalogFooter(botUsername);
   const empty = '<b>Я знаю эти события:</b>\n\nСейчас из каталога ничего не осталось добавить.';
@@ -332,7 +350,7 @@ export function catalogMessages(
 }
 
 function catalogFooter(botUsername?: string): string {
-  const nameHint = '\n\nНапиши его название и я сама добавлю его.';
+  const nameHint = '\n\nНапиши номер или название. Несколько номеров можно через запятую или пробел, например 1, 15, 18';
   const oath = catalogAskLink('присяги', OATH_EVENT_ID, botUsername);
   const graduation = catalogAskLink('выпускного', GRADUATION_EVENT_ID, botUsername);
   return `${nameHint}\n\nУкажи дату ${oath} и ${graduation}`;
@@ -356,7 +374,14 @@ export function parseEventWhen(
     if (!Number.isInteger(days) || days < 0 || days > 2000) {
       return null;
     }
-    return { kind: relative[2] as 'dpp' | 'ddd', days };
+    const token = relative[2].toLocaleLowerCase('ru');
+    if (token === 'дпп') {
+      return { kind: 'dpp', days };
+    }
+    if (token === 'ддд') {
+      return { kind: 'ddd', days };
+    }
+    return null;
   }
   const date = parseFullDate(trimmed);
   if (!date) {
@@ -376,7 +401,6 @@ export interface SameDayDisplayEvent {
   names: string[];
   isPast: boolean;
   removable: boolean;
-  keep: boolean;
   ids: string[];
 }
 
@@ -391,7 +415,6 @@ export function groupDisplayEventsByDay(events: DisplayEvent[]): SameDayDisplayE
         names: [],
         isPast: event.isPast,
         removable: event.removable,
-        keep: event.keep,
         ids: [],
       };
       groups.set(day, group);
@@ -399,7 +422,6 @@ export function groupDisplayEventsByDay(events: DisplayEvent[]): SameDayDisplayE
     group.names.push(event.name);
     group.isPast = group.isPast && event.isPast;
     group.removable = group.removable || event.removable;
-    group.keep = group.keep || event.keep;
     group.ids.push(event.id);
   }
   return [...groups.values()]
@@ -422,7 +444,6 @@ export function buildDisplayEvents(
 ): DisplayEvent[] {
   const today = startOfDay(now);
   const events: DisplayEvent[] = [];
-  const seenNames = new Set<string>();
 
   if (enlistment && demobilization) {
     const totalDays = differenceInCalendarDays(startOfDay(demobilization), startOfDay(enlistment));
@@ -443,7 +464,7 @@ export function buildDisplayEvents(
       if (!isAskCatalogEvent(item) && !catalogDateFits(item, date, enlistment, demobilization)) {
         continue;
       }
-      if (isAskCatalogEvent(item) && !isBetweenService(date, enlistment, demobilization)) {
+      if (isAskCatalogEvent(item) && !isOnServiceSpan(date, enlistment, demobilization)) {
         continue;
       }
       events.push({
@@ -451,30 +472,22 @@ export function buildDisplayEvents(
         name: item.name,
         date,
         isPast: startOfDay(date) < today,
-        removable: true,
-        keep: false,
+        removable: !ANCHOR_EVENT_IDS.has(item.id),
       });
-      seenNames.add(normalizeEventName(item.name));
     }
   }
 
   for (const custom of storage.customEvents) {
     const date = savedEventDate(custom, enlistment, demobilization);
-    if (!date || (enlistment && demobilization && !isBetweenService(date, enlistment, demobilization))) {
+    if (!date || (enlistment && demobilization && !isOnServiceSpan(date, enlistment, demobilization))) {
       continue;
     }
-    const nameKey = normalizeEventName(custom.name);
-    if (seenNames.has(nameKey)) {
-      continue;
-    }
-    seenNames.add(nameKey);
     events.push({
       id: custom.id,
       name: custom.name,
       date,
       isPast: startOfDay(date) < today,
       removable: true,
-      keep: false,
     });
   }
 
@@ -522,15 +535,9 @@ export function eventsInCalendarMonth(
   });
 }
 
-const eventDayCache = new Map<string, string[]>();
-let eventDayCacheOn = false;
-
-/** На время одного тика рассылки не строить одни и те же события по несколько раз. */
-export function useEventDayCache(enabled: boolean): void {
-  eventDayCacheOn = enabled;
-  if (!enabled) {
-    eventDayCache.clear();
-  }
+/** Кэш дня убран: ключ путал разных людей с одной парой дат службы. */
+export function useEventDayCache(_enabled: boolean): void {
+  return;
 }
 
 export function eventsOnDate(
@@ -540,15 +547,6 @@ export function eventsOnDate(
   day: Date,
 ): string[] {
   const today = startOfDay(day);
-  const cacheKey = eventDayCacheOn
-    ? `${enlistment?.getTime() ?? ''}:${demobilization?.getTime() ?? ''}:${today.getTime()}:${storage.addedCatalogIds.join(',')}:${storage.hiddenCatalogIds.join(',')}:${Object.keys(storage.catalogDates).join(',')}:${storage.customEvents.map((item) => item.id).join(',')}`
-    : '';
-  if (cacheKey) {
-    const cached = eventDayCache.get(cacheKey);
-    if (cached) {
-      return cached;
-    }
-  }
   const names: string[] = [];
   for (const event of buildDisplayEvents(storage, enlistment, demobilization, today)) {
     if (startOfDay(event.date).getTime() !== today.getTime()) {
@@ -556,10 +554,43 @@ export function eventsOnDate(
     }
     names.push(event.name);
   }
-  if (cacheKey) {
-    eventDayCache.set(cacheKey, names);
-  }
   return names;
+}
+
+export function customEventsOutsideSpan(
+  storage: EventsStorage,
+  enlistment: Date | null,
+  demobilization: Date | null,
+): SavedEvent[] {
+  if (!enlistment || !demobilization) {
+    return [];
+  }
+  return storage.customEvents.filter((custom) => {
+    const date = savedEventDate(custom, enlistment, demobilization);
+    return !date || !isOnServiceSpan(date, enlistment, demobilization);
+  });
+}
+
+export function askEventsOutsideSpan(
+  storage: EventsStorage,
+  enlistment: Date | null,
+  demobilization: Date | null,
+): CatalogEvent[] {
+  if (!enlistment || !demobilization) {
+    return [];
+  }
+  const items: CatalogEvent[] = [];
+  for (const item of KNOWN_EVENTS) {
+    if (!isAskCatalogEvent(item) || !isCatalogEnabled(item, storage)) {
+      continue;
+    }
+    const iso = storage.catalogDates[item.id];
+    const date = iso ? fromIsoDay(iso) : null;
+    if (!date || !isOnServiceSpan(date, enlistment, demobilization)) {
+      items.push(item);
+    }
+  }
+  return items;
 }
 
 export function formatEventLine(event: DisplayEvent, today: Date): string {
@@ -569,7 +600,6 @@ export function formatEventLine(event: DisplayEvent, today: Date): string {
       names: [event.name],
       isPast: event.isPast,
       removable: event.removable,
-      keep: event.keep,
       ids: [event.id],
     },
     today,
@@ -666,5 +696,15 @@ function isSavedEvent(value: unknown): value is SavedEvent {
   if (!isPlainRecord(value) || !isSavedKind(value.kind)) {
     return false;
   }
-  return typeof value.id === 'string' && typeof value.name === 'string';
+  if (typeof value.id !== 'string' || !value.id || typeof value.name !== 'string') {
+    return false;
+  }
+  const name = value.name.trim();
+  if (!name || name.length > EVENT_NAME_MAX_LENGTH) {
+    return false;
+  }
+  if (value.kind === 'date') {
+    return typeof value.date === 'string' && Boolean(fromIsoDay(value.date));
+  }
+  return typeof value.days === 'number' && Number.isInteger(value.days) && value.days >= 0 && value.days <= 2000;
 }

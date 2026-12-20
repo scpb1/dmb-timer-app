@@ -18,7 +18,7 @@ import { hasServiceDates } from './serviceUser';
 import {
   addChatMember,
   ensureChatPresence,
-  findUserByUsername,
+  findUsersByUsername,
   getChat,
   getUser,
   removeChatMembers,
@@ -36,6 +36,11 @@ async function tooSoon(ctx: BotContext, chatId: number): Promise<boolean> {
   if ((heavyUntil.get(chatId) ?? 0) > now) {
     await replyHere(ctx, copy.groupSlowDown());
     return true;
+  }
+  for (const [id, until] of heavyUntil) {
+    if (until <= now) {
+      heavyUntil.delete(id);
+    }
   }
   heavyUntil.set(chatId, now + 4_000);
   return false;
@@ -107,7 +112,17 @@ async function resolveTimerTarget(
     return sender;
   }
 
-  const found = ask.kind === 'id' ? await getUser(ask.telegramId) : await findUserByUsername(ask.username);
+  let found: UserRecord | undefined;
+  if (ask.kind === 'id') {
+    found = await getUser(ask.telegramId);
+  } else {
+    const matches = await findUsersByUsername(ask.username);
+    if (matches.length > 1) {
+      await replyHere(ctx, copy.groupTimerAmbiguous());
+      return undefined;
+    }
+    found = matches[0];
+  }
   if (!found) {
     await replyHere(ctx, copy.groupTimerUnknown());
     return undefined;

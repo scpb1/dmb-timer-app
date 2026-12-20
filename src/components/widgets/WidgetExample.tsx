@@ -27,6 +27,7 @@ interface WidgetExampleProps {
   remainingBreakdown?: TimeBreakdown | null;
   upcomingItem?: TimerUpcomingItem | null;
   frameUpcoming?: TimerUpcomingItem | null;
+  percentDecimalPlaces?: number;
 }
 
 /** Пример виджета. Цвет «как в теме» или выбранная палитра, без смены темы приложения. */
@@ -41,6 +42,7 @@ export function WidgetExample({
   remainingBreakdown = null,
   upcomingItem = null,
   frameUpcoming = null,
+  percentDecimalPlaces,
 }: WidgetExampleProps) {
   const resolvedTimer = catalogPreview ? activeTimer ?? WIDGET_SAMPLE_TIMER : activeTimer;
   const resolvedProgress = catalogPreview ? progress ?? WIDGET_SAMPLE_PROGRESS : progress;
@@ -68,6 +70,7 @@ export function WidgetExample({
       frameUpcoming={resolvedFrameUpcoming}
       maxWidth={maxWidth}
       corner={corner}
+      percentDecimalPlaces={percentDecimalPlaces}
     />
   );
 

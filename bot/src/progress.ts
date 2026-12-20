@@ -53,6 +53,17 @@ export function formatDays(count: number): string {
   return `${count} ${inflectDays(count)}`;
 }
 
+export function inflectCount(count: number, one: string, few: string, many: string): string {
+  switch (dayCountForm(count)) {
+    case 'one':
+      return one;
+    case 'few':
+      return few;
+    case 'many':
+      return many;
+  }
+}
+
 export function inflectHours(count: number): string {
   switch (dayCountForm(count)) {
     case 'one':

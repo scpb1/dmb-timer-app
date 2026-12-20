@@ -136,12 +136,34 @@
             {
               "name": "TimerDotGrid",
               "label": "Сетка дней",
-              "description": "Сетка дней 2×2, 4×2 или 2×4",
+              "description": "Сетка дней 4×2",
               "minWidth": "250dp",
               "minHeight": "110dp",
               "maxResizeWidth": "250dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TimerDotGridSmall",
+              "label": "Сетка дней",
+              "description": "Сетка дней 2×2",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "maxResizeWidth": "110dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "TimerDotGridTall",
+              "label": "Сетка дней",
+              "description": "Сетка дней 2×4",
+              "minWidth": "110dp",
+              "minHeight": "250dp",
+              "maxResizeWidth": "110dp",
               "maxResizeHeight": "250dp",
-              "resizeMode": "horizontal|vertical",
+              "resizeMode": "none",
               "updatePeriodMillis": 1800000
             },
             {

@@ -26,8 +26,6 @@ export const TIME_ZONE_CHOICES: TimeZoneChoice[] = [
 
 export const DIGEST_HOUR = 13;
 
-/** Вечерняя сводка «завтра» по Москве */
-export const TOMORROW_EVENING_HOUR = 20;
 
 interface MoscowParts {
   year: number;

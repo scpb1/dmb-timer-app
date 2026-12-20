@@ -29,6 +29,7 @@ interface WidgetPreviewProps {
   frameUpcoming: TimerUpcomingItem | null;
   maxWidth?: number;
   corner?: ReactNode;
+  percentDecimalPlaces?: number;
 }
 
 function ScaledFit({
@@ -100,6 +101,7 @@ export function WidgetPreview({
   frameUpcoming,
   maxWidth,
   corner,
+  percentDecimalPlaces,
 }: WidgetPreviewProps) {
   const { themeId } = useColorTheme();
   const size = sizeOverride ?? draft.size;
@@ -133,6 +135,7 @@ export function WidgetPreview({
       viewport,
       upcoming: frameUpcoming,
       backgroundImageUri: croppedUri,
+      percentDecimalPlaces,
     });
     const holiday = buildNativeHolidayWidgetProps({
       draft,
@@ -156,6 +159,8 @@ export function WidgetPreview({
         TimerFrame: timer,
         TimerLinear: timer,
         TimerDotGrid: timer,
+        TimerDotGridSmall: timer,
+        TimerDotGridTall: timer,
       },
       holiday,
       stats,
@@ -171,6 +176,7 @@ export function WidgetPreview({
     progress,
     size,
     upcomingItem,
+    percentDecimalPlaces,
   ]);
 
   return (

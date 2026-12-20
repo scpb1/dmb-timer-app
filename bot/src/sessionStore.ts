@@ -1,5 +1,22 @@
-import type { SessionData } from './context';
+import type { SessionData, Step } from './context';
 import { query } from './db';
+
+const STEPS = new Set<Step>([
+  'none',
+  'enlistment',
+  'demobilization',
+  'feedback_text',
+  'event_pick',
+  'event_custom',
+  'event_date',
+  'event_delete',
+  'event_delete_confirm',
+  'event_edit',
+  'event_edit_value',
+  'names',
+  'service_dates',
+  'timezone',
+]);
 
 export function postgresSessionStorage(): {
   read: (key: string) => Promise<SessionData | undefined>;
@@ -10,7 +27,7 @@ export function postgresSessionStorage(): {
     async read(key) {
       const result = await query<{ value: SessionData }>('SELECT value FROM bot_sessions WHERE key = $1', [key]);
       const value = result.rows[0]?.value;
-      if (!value || typeof value !== 'object' || typeof value.step !== 'string') {
+      if (!value || typeof value !== 'object' || typeof value.step !== 'string' || !STEPS.has(value.step as Step)) {
         return undefined;
       }
       return value;

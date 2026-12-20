@@ -8,22 +8,57 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class WidgetPinModule : Module() {
+  private val allowedWidgets = setOf(
+    "TimerCircular",
+    "TimerFrame",
+    "TimerLinear",
+    "TimerDotGrid",
+    "TimerDotGridSmall",
+    "TimerDotGridTall",
+    "HolidayWidget",
+    "HolidayWidgetStrip",
+    "StatsWidget",
+    "StatsWidgetTall",
+    "StatsSoloWidget",
+  )
+
+  private val allowedSizes = setOf(
+    "110x110",
+    "250x40",
+    "250x110",
+    "110x250",
+  )
+
   override fun definition() = ModuleDefinition {
     Name("WidgetPin")
 
     AsyncFunction("requestPin") { widgetName: String, widthDp: Double, heightDp: Double ->
-      val context = appContext.currentActivity ?: appContext.reactContext
-        ?: throw IllegalStateException("Нет контекста, чтобы поставить виджет")
-      val manager = AppWidgetManager.getInstance(context)
+      val activity = appContext.currentActivity
+        ?: throw IllegalStateException("Нет экрана, чтобы поставить виджет")
+      if (!allowedWidgets.contains(widgetName)) {
+        return@AsyncFunction false
+      }
+      val width = widthDp.toInt()
+      val height = heightDp.toInt()
+      if (!allowedSizes.contains("${width}x${height}")) {
+        return@AsyncFunction false
+      }
+      val manager = AppWidgetManager.getInstance(activity)
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !manager.isRequestPinAppWidgetSupported) {
         return@AsyncFunction false
       }
-      val provider = ComponentName(context.packageName, "${context.packageName}.widget.$widgetName")
+      val provider = ComponentName(activity.packageName, "${activity.packageName}.widget.$widgetName")
+      val installed = manager.installedProviders.any { info ->
+        info.provider == provider
+      }
+      if (!installed) {
+        return@AsyncFunction false
+      }
       val size = Bundle().apply {
-        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp.toInt())
-        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp.toInt())
-        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp.toInt())
-        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, heightDp.toInt())
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, width)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, width)
+        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
       }
       manager.requestPinAppWidget(provider, size, null)
     }

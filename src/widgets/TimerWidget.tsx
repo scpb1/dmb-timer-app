@@ -1,7 +1,7 @@
 import { FlexWidget, OverlapWidget, SvgWidget, TextWidget } from 'react-native-android-widget';
 
-import type { WidgetTimerKind } from '@/types/widgets';
-import { inferWidgetPreviewSize, WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+import type { WidgetPreviewSize, WidgetTimerKind } from '@/types/widgets';
+import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
 import {
   WIDGET_FRAME_GLYPH_SIZE,
   WIDGET_LINEAR_SVG_HEIGHT,
@@ -33,22 +33,22 @@ export interface NativeTimerWidgetProps {
   overlayMuted: NativeWidgetColors['overlayMuted'];
   backgroundImageUri?: string | null;
   backgroundDim?: number;
+  layoutSize?: WidgetPreviewSize;
 }
 
-function timerDesignSize(kind: WidgetTimerKind, width: number, height: number) {
+function timerDesignSize(kind: WidgetTimerKind, layoutSize?: WidgetPreviewSize) {
   if (kind === 'linear') {
     return WIDGET_SIZE_DP.strip;
   }
   if (kind === 'dotGrid') {
-    return WIDGET_SIZE_DP[inferWidgetPreviewSize(width, height)];
+    return WIDGET_SIZE_DP[layoutSize ?? 'wide'];
   }
   return WIDGET_SIZE_DP.small;
 }
 
 export function TimerWidget(props: NativeTimerWidgetProps) {
   const background = props.backgroundImageUri ? 'rgba(0, 0, 0, 0)' : props.background;
-  const squareDotGrid =
-    props.kind === 'dotGrid' && inferWidgetPreviewSize(props.width, props.height) === 'small';
+  const squareDotGrid = props.kind === 'dotGrid' && (props.layoutSize ?? 'wide') === 'small';
   if (props.kind === 'circular' || props.kind === 'frame' || squareDotGrid) {
     const side = Math.max(1, Math.min(props.width, props.height));
     return (
@@ -100,11 +100,12 @@ function TimerWidgetBody({
   muted,
   overlayBorder,
   backgroundImageUri,
+  layoutSize,
 }: NativeTimerWidgetProps) {
   const onPhoto = Boolean(backgroundImageUri);
   const ink = nativeWidgetTextStyle({ text, muted }, onPhoto, 'text');
   const dim = nativeWidgetTextStyle({ text, muted }, onPhoto, 'muted');
-  const scale = widgetContentScale(width, height, timerDesignSize(kind, width, height));
+  const scale = widgetContentScale(width, height, timerDesignSize(kind, layoutSize));
 
   if (kind === 'circular') {
     const pad = scaleWidgetPx(WIDGET_PADDING.circular, scale);

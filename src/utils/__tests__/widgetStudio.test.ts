@@ -11,7 +11,7 @@ import {
   nativeThemeColors,
   parseWidgetStudioSettings,
   previewFrameSize,
-  resolveWidgetHoliday,
+  resolveWidgetUpcomingItem,
 } from '@/utils/widgetStudio';
 
 function widgetHex(value: string): string {
@@ -59,23 +59,25 @@ describe('widgetStudio', () => {
       },
     ];
 
-    const nearest = resolveWidgetHoliday(
+    const nearest = resolveWidgetUpcomingItem(
+      { holidayMode: 'nearest', pinnedHolidayId: null, widgetUpcomingPinnedRef: null },
+      [],
       holidays,
-      { ...DEFAULT_WIDGET_STUDIO.holiday, mode: 'nearest' },
       new Date(2025, 11, 20),
     );
-    expect(nearest?.name).toBe('Новый год');
+    expect(nearest?.kind === 'holiday' ? nearest.holiday.name : null).toBe('Новый год');
 
-    const pinned = resolveWidgetHoliday(
-      holidays,
+    const pinned = resolveWidgetUpcomingItem(
       {
-        ...DEFAULT_WIDGET_STUDIO.holiday,
-        mode: 'pinned',
+        holidayMode: 'pinned',
         pinnedHolidayId: 'birthday',
+        widgetUpcomingPinnedRef: 'holiday:birthday',
       },
+      [],
+      holidays,
       new Date(2025, 11, 20),
     );
-    expect(pinned?.name).toBe('День рождения');
+    expect(pinned?.kind === 'holiday' ? pinned.holiday.name : null).toBe('День рождения');
   });
 
   it('берёт цвета текущей темы приложения', () => {
@@ -108,13 +110,15 @@ describe('widgetStudio', () => {
       JSON.stringify({
         flexibleDotGrid: true,
         savedWidgets: [{ ...draft, id: 'saved-1', name: 'Сетка дней', savedAt: 10 }],
-        pinned: { [homeWidgetName('dotGrid')]: draft },
+        pinned: { [homeWidgetName('dotGrid', 'tall')]: draft },
       }),
     );
     expect(settings.flexibleDotGrid).toBe(true);
     expect(settings.savedWidgets[0]?.size).toBe('tall');
     expect(settings.savedWidgets[0]?.colorChoice).toBe('linen');
-    expect(settings.pinned.TimerDotGrid?.catalogId).toBe('dotGrid');
+    expect(settings.pinned.TimerDotGridTall?.catalogId).toBe('dotGrid');
+    expect(homeWidgetName('dotGrid', 'small')).toBe('TimerDotGridSmall');
+    expect(homeWidgetName('dotGrid', 'wide')).toBe('TimerDotGrid');
   });
 
   it('даёт размеры по флажку и полоску 4×1', () => {

@@ -24,10 +24,10 @@ import {
 } from './keyboards';
 import { forgetDeleteList } from './messaging';
 import { catalogIdFromStartPayload } from './events';
-import { addKnownEventById } from './privateEvents';
+import { addKnownEventById, replyEventsOutsideSpan } from './privateEvents';
 import { fromIsoDay, parseFullDate, serviceSpanAllowed, toIsoDay } from './progress';
 import { hasServiceDates } from './serviceUser';
-import { clearUserData, isFeedbackKind, saveUser, type UserRecord } from './store';
+import { clearUserData, isFeedbackKind, saveUser, updateUser, type UserRecord } from './store';
 import * as copy from './texts';
 import { BTN } from './texts';
 import { isKnownTimeZone } from './time';
@@ -128,11 +128,16 @@ export async function replySettings(ctx: BotContext): Promise<void> {
 }
 
 export async function saveDates(user: UserRecord, enlistment: Date, demobilization: Date): Promise<UserRecord> {
-  return await saveUser({
+  const saved = await updateUser(user.telegramId, (current) => ({
+    ...current,
+    enlistmentDate: toIsoDay(enlistment),
+    demobilizationDate: toIsoDay(demobilization),
+  }));
+  return saved ?? (await saveUser({
     ...user,
     enlistmentDate: toIsoDay(enlistment),
     demobilizationDate: toIsoDay(demobilization),
-  });
+  }));
 }
 
 export async function handleNamesInput(ctx: BotContext, user: UserRecord, text: string): Promise<void> {
@@ -150,11 +155,11 @@ export async function handleNamesInput(ctx: BotContext, user: UserRecord, text: 
     return;
   }
 
-  await saveUser({
-    ...user,
+  await updateUser(user.telegramId, (current) => ({
+    ...current,
     userName: pair.left,
     partnerName: pair.right,
-  });
+  }));
   const fromSubOnboarding = ctx.session.subOnboarding;
   resetStep(ctx);
   await ctx.reply(copy.namesSaved(pair.left, pair.right), {
@@ -194,6 +199,7 @@ export async function handleServiceDatesInput(ctx: BotContext, user: UserRecord,
   }
   resetStep(ctx);
   await replyTerm(ctx, next, settingsKeyboard());
+  await replyEventsOutsideSpan(ctx, next);
 }
 
 function demobilizationFromText(text: string, enlistment: Date): Date | null {
@@ -246,9 +252,10 @@ export async function handleDemobilizationInput(ctx: BotContext, user: UserRecor
     return;
   }
 
-  await saveDates(user, enlistment, demobilization);
+  const next = await saveDates(user, enlistment, demobilization);
   ctx.session.pendingEnlistment = undefined;
   await promptTimezone(ctx, 'registration');
+  await replyEventsOutsideSpan(ctx, next);
 }
 
 export async function handleFeedbackText(ctx: BotContext, user: UserRecord, text: string): Promise<void> {
@@ -308,6 +315,7 @@ export async function onStart(ctx: BotContext): Promise<void> {
       return;
     }
     if (subscribed === 'no') {
+      ctx.session.pendingCatalogStartId = catalogId;
       await sendGreeting(ctx);
       return;
     }
@@ -356,6 +364,15 @@ export async function onCheckSubscription(ctx: BotContext): Promise<void> {
   }
 
   await ctx.reply(copy.subscriptionOk(await girlName(ctx)), { reply_markup: mainKeyboard() });
+  const pendingCatalogId = ctx.session.pendingCatalogStartId;
+  if (pendingCatalogId) {
+    const user = await currentUser(ctx);
+    ctx.session.pendingCatalogStartId = undefined;
+    if (user) {
+      await addKnownEventById(ctx, user, pendingCatalogId);
+      return;
+    }
+  }
   await continueSubOnboarding(ctx);
 }
 
@@ -433,7 +450,7 @@ export async function onTimezonePick(ctx: BotContext, timeZone: string): Promise
   } catch (error) {
     console.error('Не удалось убрать клавиатуру часового пояса', error);
   }
-  const next = await saveUser({ ...user, timeZone });
+  const next = (await updateUser(user.telegramId, (current) => ({ ...current, timeZone }))) ?? user;
   await finishTimezone(ctx, next);
 }
 

@@ -232,6 +232,30 @@ function timerViewSignature(
   ].join('|');
 }
 
+function widgetLiveSignature(
+  settings: TimerSettings,
+  computed: ReturnType<typeof computeTimerState>,
+): string {
+  const progress = computed.progress;
+  if (!progress) {
+    return '';
+  }
+  return [
+    progress.phase,
+    progress.totalDays,
+    progress.daysPassed,
+    progress.daysLeft,
+    progress.weeksPassed,
+    progress.weeksLeft,
+    progress.monthsPassed,
+    progress.monthsLeft,
+    progress.filledSegments.days,
+    progress.filledSegments.weeks,
+    progress.filledSegments.months,
+    progress.filledSegments.percent,
+  ].join('|');
+}
+
 interface StoredTimerSnapshot {
   id: number;
   enlistmentRaw: string | null;
@@ -325,6 +349,7 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
   stateRef.current = state;
   const appliedSnapshotId = useRef<number | null>(null);
   const viewSignatureRef = useRef('');
+  const widgetSignatureRef = useRef('');
 
   const reload = useCallback(async () => {
     try {
@@ -378,6 +403,7 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
 
       const computed = computeTimerState(activeTimer, settings, new Date());
       viewSignatureRef.current = timerViewSignature(settings, computed);
+      widgetSignatureRef.current = widgetLiveSignature(settings, computed);
       publishTimerView(activeTimer, computed);
       setTimerPhotoBackgroundActive(Boolean(settings.backgroundImageUri));
       setState({
@@ -420,7 +446,11 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
       }
 
       viewSignatureRef.current = signature;
-      persistWidget(prev.activeTimer, computed.progress);
+      const nextWidgetSignature = widgetLiveSignature(prev.settings, computed);
+      if (nextWidgetSignature !== widgetSignatureRef.current) {
+        widgetSignatureRef.current = nextWidgetSignature;
+        persistWidget(prev.activeTimer, computed.progress);
+      }
       setState((current) => {
         if (!current.activeTimer) {
           return current;

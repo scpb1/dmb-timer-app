@@ -1,6 +1,7 @@
 import { InlineKeyboard, Keyboard } from 'grammy';
 
 import { channelUrl } from './config';
+import { GRADUATION_EVENT_ID, OATH_EVENT_ID } from './knownEvents';
 import { BTN } from './texts';
 import { TIME_ZONE_CHOICES } from './time';
 
@@ -47,7 +48,9 @@ export function eventsKeyboard(): InlineKeyboard {
     .row()
     .text(BTN.otherEvents, 'event:catalog')
     .row()
-    .text(BTN.deleteEvent, 'event:delete');
+    .text(BTN.deleteEvent, 'event:delete')
+    .row()
+    .text(BTN.editEvent, 'event:edit');
 }
 
 export function eventBackKeyboard(): InlineKeyboard {
@@ -61,10 +64,10 @@ export function eventCatalogKeyboard(
   if (options.showOath || options.showGraduation) {
     keyboard.row();
     if (options.showOath) {
-      keyboard.text(BTN.addOath, 'event:pick:k07');
+      keyboard.text(BTN.addOath, `event:pick:${OATH_EVENT_ID}`);
     }
     if (options.showGraduation) {
-      keyboard.text(BTN.addGraduation, 'event:pick:k88');
+      keyboard.text(BTN.addGraduation, `event:pick:${GRADUATION_EVENT_ID}`);
     }
   }
   return keyboard.row().text(BTN.back, 'event:back');
