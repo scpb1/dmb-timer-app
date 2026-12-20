@@ -9,6 +9,7 @@
     "android": "expo run:android",
     "android:dev": "cross-env APP_VARIANT=development expo run:android",
     "ios:dev": "cross-env APP_VARIANT=development expo run:ios",
+    "postinstall": "node -e \"require('./plugins/withAndroidWidgetNativeFixes').applyAndroidWidgetNativeFixes(process.cwd())\"",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",

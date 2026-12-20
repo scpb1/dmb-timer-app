@@ -34,7 +34,9 @@ export type HomeWidgetName =
   | 'TimerLinear'
   | 'TimerDotGrid'
   | 'HolidayWidget'
+  | 'HolidayWidgetStrip'
   | 'StatsWidget'
+  | 'StatsWidgetTall'
   | 'StatsSoloWidget';
 
 /** «Выбрать цвет» — тема приложения. Иначе палитра одной из тем. */
@@ -80,6 +82,7 @@ export interface WidgetDraft {
   widgetUpcomingPinnedRef: TimerUpcomingRef | null;
   /** Рамка: блок события/праздника внутри обводки. */
   frameShowHoliday: boolean;
+  cellShape: DotGridCellShape;
   colorChoice: WidgetColorChoice;
   backgroundImageUri: string | null;
   backgroundDim: number;

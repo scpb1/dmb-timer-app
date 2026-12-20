@@ -22,7 +22,7 @@ export async function persistWidgetBackground(sourceUri: string): Promise<string
 
   const destination = `${directory}background-${Date.now()}.${imageExtension(sourceUri)}`;
   await FileSystem.copyAsync({ from: sourceUri, to: destination });
-  return destination;
+  return destination.startsWith('file://') ? destination : `file://${destination}`;
 }
 
 export async function removeWidgetBackground(uri?: string | null): Promise<void> {

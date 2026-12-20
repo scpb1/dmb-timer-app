@@ -1,4 +1,4 @@
-import { coverImageFrame, focusAfterDrag } from '@/utils/coverImageFrame';
+import { coverCropPixels, coverImageFrame, focusAfterDrag } from '@/utils/coverImageFrame';
 
 describe('coverImageFrame', () => {
   const square = { width: 100, height: 100 };
@@ -40,6 +40,29 @@ describe('focusAfterDrag', () => {
     expect(focusAfterDrag({ x: 0.5, y: 0.2 }, { x: 40, y: 80 }, { x: 0, y: 0 })).toEqual({
       x: 0.5,
       y: 0.2,
+    });
+  });
+});
+
+describe('coverCropPixels', () => {
+  const square = { width: 100, height: 100 };
+  const portrait = { width: 50, height: 100 };
+
+  it('на совпадающем кадре берёт всё фото', () => {
+    expect(coverCropPixels(square, square, 0.5, 0.5)).toEqual({
+      originX: 0,
+      originY: 0,
+      width: 100,
+      height: 100,
+    });
+  });
+
+  it('на высоком кадре оставляет среднюю полосу квадратного фото', () => {
+    expect(coverCropPixels(square, portrait, 0.5, 0.5)).toEqual({
+      originX: 25,
+      originY: 0,
+      width: 50,
+      height: 100,
     });
   });
 });

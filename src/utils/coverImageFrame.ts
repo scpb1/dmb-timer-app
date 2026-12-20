@@ -61,6 +61,27 @@ export function coverImageFrame(
   };
 }
 
+/** Прямоугольник cover-кадра в пикселях исходного фото. */
+export function coverCropPixels(
+  image: CoverSize,
+  container: CoverSize,
+  focusX: number,
+  focusY: number,
+): { originX: number; originY: number; width: number; height: number } {
+  const frame = coverImageFrame(container, image, focusX, focusY);
+  const scale = frame.width / Math.max(1, image.width);
+  const originX = Math.max(0, -frame.left / scale);
+  const originY = Math.max(0, -frame.top / scale);
+  const width = container.width / scale;
+  const height = container.height / scale;
+  return {
+    originX: Math.round(originX),
+    originY: Math.round(originY),
+    width: Math.max(1, Math.round(Math.min(image.width - originX, width))),
+    height: Math.max(1, Math.round(Math.min(image.height - originY, height))),
+  };
+}
+
 /** Сдвиг пальцем двигает фото вместе с пальцем и пересчитывает точку кадра. */
 export function focusAfterDrag(
   start: { x: number; y: number },

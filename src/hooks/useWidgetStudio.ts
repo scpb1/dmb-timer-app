@@ -315,7 +315,7 @@ function useWidgetStudioController(): UseWidgetStudioResult {
 
   const pinWidget = useCallback(
     async (draft: WidgetDraft) => {
-      const widgetName = homeWidgetName(draft.catalogId);
+      const widgetName = homeWidgetName(draft.catalogId, draft.size);
       await persist((current) => ({
         ...current,
         pinned: { ...current.pinned, [widgetName]: { ...draft } },

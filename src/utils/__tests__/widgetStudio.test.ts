@@ -4,6 +4,7 @@ import { DEFAULT_WIDGET_STUDIO } from '@/types/widgets';
 import {
   defaultDraft,
   homeWidgetName,
+  inferWidgetPreviewSize,
   widgetSizeChoices,
 } from '@/utils/widgetDraft';
 import {
@@ -125,5 +126,13 @@ describe('widgetStudio', () => {
     expect(widgetSizeChoices('stats', true)).toEqual(['wide', 'tall']);
     expect(previewFrameSize('strip')).toEqual({ width: 320, height: 73 });
     expect(defaultDraft('frame').size).toBe('small');
+  });
+
+  it('по dp плитки выбирает раскладку small/strip/wide/tall', () => {
+    expect(inferWidgetPreviewSize(110, 110)).toBe('small');
+    expect(inferWidgetPreviewSize(250, 40)).toBe('strip');
+    expect(inferWidgetPreviewSize(250, 80)).toBe('strip');
+    expect(inferWidgetPreviewSize(250, 110)).toBe('wide');
+    expect(inferWidgetPreviewSize(110, 250)).toBe('tall');
   });
 });

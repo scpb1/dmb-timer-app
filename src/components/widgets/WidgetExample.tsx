@@ -6,7 +6,7 @@ import type { ActiveTimer } from '@/types/timer';
 import type { WidgetDraft } from '@/types/widgets';
 import type { ServiceProgress, TimeBreakdown } from '@/utils/timerCalculations';
 import type { TimerUpcomingItem } from '@/utils/timerUpcoming';
-import { draftSurfaces, isThemeColorChoice } from '@/utils/widgetDraft';
+import { isThemeColorChoice } from '@/utils/widgetDraft';
 import {
   WIDGET_SAMPLE_FRAME_UPCOMING,
   WIDGET_SAMPLE_PASSED,
@@ -42,7 +42,6 @@ export function WidgetExample({
   upcomingItem = null,
   frameUpcoming = null,
 }: WidgetExampleProps) {
-  const surfaces = draftSurfaces(draft);
   const resolvedTimer = catalogPreview ? activeTimer ?? WIDGET_SAMPLE_TIMER : activeTimer;
   const resolvedProgress = catalogPreview ? progress ?? WIDGET_SAMPLE_PROGRESS : progress;
   const resolvedPassed = catalogPreview ? passedBreakdown ?? WIDGET_SAMPLE_PASSED : passedBreakdown;
@@ -60,13 +59,7 @@ export function WidgetExample({
 
   const preview = (
     <WidgetPreview
-      catalogId={draft.catalogId}
-      family={surfaces.family}
-      size={draft.size}
-      centerDisplay={draft.centerDisplay}
-      timer={surfaces.timer}
-      holiday={surfaces.holiday}
-      stats={surfaces.stats}
+      draft={draft}
       activeTimer={resolvedTimer}
       progress={resolvedProgress}
       passedBreakdown={resolvedPassed}

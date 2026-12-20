@@ -77,6 +77,23 @@ export const WIDGET_SIZE_DP: Record<WidgetPreviewSize, { width: number; height: 
   tall: { width: 110, height: 250 },
 };
 
+/** Фактический размер плитки на столе → раскладка small/strip/wide/tall. */
+export function inferWidgetPreviewSize(width: number, height: number): WidgetPreviewSize {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const ratio = w / h;
+  if (h <= 90 && ratio >= 2.2) {
+    return 'strip';
+  }
+  if (ratio <= 0.67) {
+    return 'tall';
+  }
+  if (ratio >= 1.45) {
+    return 'wide';
+  }
+  return 'small';
+}
+
 const CATALOG_IDS: WidgetCatalogId[] = [
   'circular',
   'frame',
@@ -97,7 +114,9 @@ const HOME_WIDGET_NAMES: HomeWidgetName[] = [
   'TimerLinear',
   'TimerDotGrid',
   'HolidayWidget',
+  'HolidayWidgetStrip',
   'StatsWidget',
+  'StatsWidgetTall',
   'StatsSoloWidget',
 ];
 
@@ -163,7 +182,10 @@ export function widgetSizeChoices(
   return [defaultWidgetSize(catalogId)];
 }
 
-export function homeWidgetName(catalogId: WidgetCatalogId): HomeWidgetName {
+export function homeWidgetName(
+  catalogId: WidgetCatalogId,
+  size?: WidgetPreviewSize,
+): HomeWidgetName {
   switch (catalogId) {
     case 'circular':
       return 'TimerCircular';
@@ -174,9 +196,9 @@ export function homeWidgetName(catalogId: WidgetCatalogId): HomeWidgetName {
     case 'dotGrid':
       return 'TimerDotGrid';
     case 'holiday':
-      return 'HolidayWidget';
+      return size === 'strip' ? 'HolidayWidgetStrip' : 'HolidayWidget';
     case 'stats':
-      return 'StatsWidget';
+      return size === 'tall' ? 'StatsWidgetTall' : 'StatsWidget';
     case 'statsSolo':
       return 'StatsSoloWidget';
   }
@@ -194,8 +216,10 @@ export function catalogIdForHomeWidget(name: string): WidgetCatalogId | null {
     case 'TimerDotGrid':
       return 'dotGrid';
     case 'HolidayWidget':
+    case 'HolidayWidgetStrip':
       return 'holiday';
     case 'StatsWidget':
+    case 'StatsWidgetTall':
       return 'stats';
     case 'StatsSoloWidget':
       return 'statsSolo';
@@ -224,6 +248,7 @@ export function defaultDraft(catalogId: WidgetCatalogId, flexibleSizes = false):
     pinnedHolidayId: null,
     widgetUpcomingPinnedRef: null,
     frameShowHoliday: catalogId === 'frame',
+    cellShape: 'heart',
     colorChoice: 'app',
     backgroundImageUri: null,
     backgroundDim: 32,
@@ -283,6 +308,7 @@ export function parseWidgetDraft(raw: unknown, fallback?: WidgetDraft): WidgetDr
       typeof source.frameShowHoliday === 'boolean'
         ? source.frameShowHoliday
         : base.frameShowHoliday,
+    cellShape: pick(source.cellShape, ['circle', 'heart'], base.cellShape),
     colorChoice: parseColorChoice(source.colorChoice),
     backgroundImageUri: typeof source.backgroundImageUri === 'string' ? source.backgroundImageUri : null,
     backgroundDim: clampDim(source.backgroundDim, base.backgroundDim),
@@ -357,6 +383,7 @@ export function draftSurfaces(draft: WidgetDraft): {
       kind: timerKind,
       progressBarMode,
       centerDisplay: draft.centerDisplay,
+      cellShape: draft.cellShape,
     },
     holiday: {
       ...DEFAULT_WIDGET_HOLIDAY,

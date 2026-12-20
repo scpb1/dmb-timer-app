@@ -163,26 +163,46 @@ export function fitWidgetDotGridLayout(
     };
   }
 
-  const columns = maxColumns;
-  const rows = Math.ceil(total / columns);
-  const gap = columns > 1 ? DOT_GRID_MIN_GAP : 0;
-  const cellSize = Math.max(
-    WIDGET_DOT_GRID_MIN_CELL,
-    Math.floor(
+  const maxFitColumns = Math.min(total, Math.max(1, Math.floor(innerWidth)));
+  let fallback: { columns: number; cellSize: number; gap: number; inset: number; score: number } | null =
+    null;
+  for (let columns = maxFitColumns; columns >= 1; columns -= 1) {
+    const rows = Math.ceil(total / columns);
+    const gap = columns > 1 ? DOT_GRID_MIN_GAP : 0;
+    const cellSize = Math.floor(
       Math.min(
         (innerWidth - gap * Math.max(0, columns - 1)) / columns,
         (innerHeight - gap * Math.max(0, rows - 1)) / rows,
       ),
-    ),
-  );
-  const gridWidth = columns * cellSize + gap * Math.max(0, columns - 1);
-  const gridHeight = rows * cellSize + gap * Math.max(0, rows - 1);
-  const inset = Math.max(
-    0,
-    Math.floor(Math.min((innerWidth - gridWidth) / 2, (innerHeight - gridHeight) / 2)),
-  );
+    );
+    if (cellSize < 1) {
+      continue;
+    }
+    const gridWidth = columns * cellSize + gap * Math.max(0, columns - 1);
+    const gridHeight = rows * cellSize + gap * Math.max(0, rows - 1);
+    if (gridWidth > innerWidth || gridHeight > innerHeight) {
+      continue;
+    }
+    const inset = Math.max(
+      0,
+      Math.floor(Math.min((innerWidth - gridWidth) / 2, (innerHeight - gridHeight) / 2)),
+    );
+    const score = cellSize * 10000 + rows * 24 + inset;
+    if (!fallback || score > fallback.score) {
+      fallback = { columns, cellSize, gap, inset, score };
+    }
+  }
 
-  return { columns, cellSize, gap, inset };
+  if (fallback) {
+    return {
+      columns: fallback.columns,
+      cellSize: fallback.cellSize,
+      gap: fallback.gap,
+      inset: fallback.inset,
+    };
+  }
+
+  return { columns: 1, cellSize: 1, gap: 0, inset: 0 };
 }
 
 /** Число колонок сетки по режиму */

@@ -34,9 +34,20 @@
     },
     "plugins": [
       "expo-dev-client",
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/dmb-timer-sans.ttf",
+            "./assets/fonts/dmb-timer-sans-Light.ttf",
+            "./assets/fonts/dmb-timer-sans-Bold.ttf",
+            "./assets/fonts/BlackOpsOne-Regular.otf"
+          ]
+        }
+      ],
       "expo-secure-store",
       "./plugins/withLocalSqliteAmalgamation",
+      "./plugins/withAndroidWidgetNativeFixes",
       [
         "expo-build-properties",
         {
@@ -82,6 +93,12 @@
       [
         "react-native-android-widget",
         {
+          "fonts": [
+            "./assets/fonts/dmb-timer-sans.ttf",
+            "./assets/fonts/dmb-timer-sans-Light.ttf",
+            "./assets/fonts/dmb-timer-sans-Bold.ttf",
+            "./assets/fonts/BlackOpsOne-Regular.otf"
+          ],
           "widgets": [
             {
               "name": "TimerCircular",
@@ -120,7 +137,7 @@
               "name": "TimerDotGrid",
               "label": "Сетка дней",
               "description": "Сетка дней 2×2, 4×2 или 2×4",
-              "minWidth": "110dp",
+              "minWidth": "250dp",
               "minHeight": "110dp",
               "maxResizeWidth": "250dp",
               "maxResizeHeight": "250dp",
@@ -130,23 +147,45 @@
             {
               "name": "HolidayWidget",
               "label": "Событие",
-              "description": "Событие 2×2 или 4×1",
+              "description": "Событие 2×2",
               "minWidth": "110dp",
+              "minHeight": "110dp",
+              "maxResizeWidth": "110dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "HolidayWidgetStrip",
+              "label": "Событие",
+              "description": "Событие 4×1",
+              "minWidth": "250dp",
               "minHeight": "40dp",
               "maxResizeWidth": "250dp",
-              "maxResizeHeight": "110dp",
-              "resizeMode": "horizontal|vertical",
+              "maxResizeHeight": "40dp",
+              "resizeMode": "none",
               "updatePeriodMillis": 1800000
             },
             {
               "name": "StatsWidget",
               "label": "Прошло и осталось",
-              "description": "Два блока: прошло и осталось, 4×2 или 2×4",
-              "minWidth": "110dp",
+              "description": "Два блока: прошло и осталось, 4×2",
+              "minWidth": "250dp",
               "minHeight": "110dp",
               "maxResizeWidth": "250dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "none",
+              "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "StatsWidgetTall",
+              "label": "Прошло и осталось",
+              "description": "Два блока: прошло и осталось, 2×4",
+              "minWidth": "110dp",
+              "minHeight": "250dp",
+              "maxResizeWidth": "110dp",
               "maxResizeHeight": "250dp",
-              "resizeMode": "horizontal|vertical",
+              "resizeMode": "none",
               "updatePeriodMillis": 1800000
             },
             {

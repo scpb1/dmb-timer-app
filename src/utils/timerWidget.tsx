@@ -1,22 +1,19 @@
-﻿import { format } from 'date-fns';
-import { ru } from 'date-fns/locale';
+﻿import { PixelRatio } from 'react-native';
+import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 
 import { FEATURES } from '@/constants';
 import { CONFIG_KEYS } from '@/types/config';
-import type { ActiveTimer, DotGridCellShape, ProgressBarMode } from '@/types/timer';
+import type { ActiveTimer, ProgressBarMode } from '@/types/timer';
 import { normalizeProgressBarMode } from '@/types/timer';
 import { getConfig, getConfigsReadOnly } from '@/services/database';
-import { buildDisplayEvents, parseEventsStorage } from '@/utils/eventCalculations';
-import { buildDisplayHolidays, parseHolidaysStorage } from '@/utils/holidayCalculations';
-import { progressEmptyColor } from '@/components/timer/progressSegmentColors';
-import { withAlpha } from '@/utils/color';
-import { getColorTheme } from '@/theme/themes';
+import { coverCropPixels } from '@/utils/coverImageFrame';
+import { buildDisplayEvents, formatEventDate, parseEventsStorage } from '@/utils/eventCalculations';
+import { buildDisplayHolidays, formatHolidayDate, parseHolidaysStorage } from '@/utils/holidayCalculations';
 import { logger } from '@/utils/logger';
 import { isAndroidWidgetAvailable } from '@/utils/nativeAvailability';
 import { loadTimerRecords, loadTimerRecordsReadOnly } from '@/utils/timerRecords';
 import {
   calculateServiceProgress,
-  fitWidgetDotGridLayout,
   getCenterDisplayLabels,
   getCenterDisplayValues,
   getDotGridMetrics,
@@ -25,23 +22,42 @@ import {
   getServiceTimeBreakdowns,
   type ServiceProgress,
 } from '@/utils/timerCalculations';
-import { typography } from '@/theme/typography';
 import {
   formatTimerUpcomingCountdown,
   timerUpcomingDisplayName,
+  upcomingItemGlyph,
+  type TimerUpcomingItem,
 } from '@/utils/timerUpcoming';
+import { normalizeWidgetImageUri, resolveWidgetBackgroundImage } from '@/utils/widgetBackgroundCrop';
 import {
-  nativeThemeColors,
-  parseWidgetStudioSettings,
-  resolveWidgetUpcomingItem,
-  type NativeWidgetColors,
-} from '@/utils/widgetStudio';
-import type { WidgetDraft, WidgetPreviewSize, WidgetTimerKind } from '@/types/widgets';
-import {
+  inferWidgetPreviewSize,
   WIDGET_SIZE_DP,
   catalogIdForHomeWidget,
   defaultDraft,
 } from '@/utils/widgetDraft';
+import { buildCircularRingSvg, buildDotGridSvg, buildLinearBarSvg } from '@/utils/widgetGraphics';
+import { buildEventGlyphSvg } from '@/utils/widgetGlyphSvg';
+import {
+  WIDGET_EMPTY_HOLIDAY,
+  WIDGET_EMPTY_LABEL,
+  WIDGET_EMPTY_PRIMARY,
+  WIDGET_PHOTO_TEXT,
+} from '@/utils/widgetInk';
+import {
+  WIDGET_PADDING,
+  circularGraphicSize,
+  scaleWidgetPx,
+  widgetContentScale,
+  widgetImageDp,
+} from '@/utils/widgetLayout';
+import {
+  nativeThemeColors,
+  parseWidgetStudioSettings,
+  resolveFrameWidgetUpcoming,
+  resolveWidgetUpcomingItem,
+  type NativeWidgetColors,
+} from '@/utils/widgetStudio';
+import type { WidgetDraft, WidgetTimerKind } from '@/types/widgets';
 import type { NativeHolidayWidgetProps } from '@/widgets/HolidayWidget';
 import {
   layoutSizeToStatsLayout,
@@ -49,196 +65,62 @@ import {
   type NativeStatsWidgetProps,
 } from '@/widgets/StatsWidget';
 import type { NativeTimerWidgetProps } from '@/widgets/TimerWidget';
+import { homeWidgetElement, type HomeWidgetModels } from '@/widgets/homeWidgetElement';
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+export const HOME_TIMER_WIDGET_NAMES = [
+  'TimerCircular',
+  'TimerFrame',
+  'TimerLinear',
+  'TimerDotGrid',
+] as const;
+
+export const HOME_WIDGET_UPDATE_NAMES = [
+  ...HOME_TIMER_WIDGET_NAMES,
+  'HolidayWidget',
+  'HolidayWidgetStrip',
+  'StatsWidget',
+  'StatsWidgetTall',
+  'StatsSoloWidget',
+] as const;
+
+export interface WidgetViewport {
+  width: number;
+  height: number;
 }
 
-function describeSegmentPath(
-  cx: number,
-  cy: number,
-  innerRadius: number,
-  outerRadius: number,
-  startAngleDeg: number,
-  endAngleDeg: number,
-): string {
-  const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
-  const startRad = toRad(startAngleDeg);
-  const endRad = toRad(endAngleDeg);
-  const largeArc = endAngleDeg - startAngleDeg > 180 ? 1 : 0;
-  const ix1 = cx + innerRadius * Math.cos(startRad);
-  const iy1 = cy + innerRadius * Math.sin(startRad);
-  const ox1 = cx + outerRadius * Math.cos(startRad);
-  const oy1 = cy + outerRadius * Math.sin(startRad);
-  const ox2 = cx + outerRadius * Math.cos(endRad);
-  const oy2 = cy + outerRadius * Math.sin(endRad);
-  const ix2 = cx + innerRadius * Math.cos(endRad);
-  const iy2 = cy + innerRadius * Math.sin(endRad);
-
-  return [
-    `M ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
-    `L ${ox1.toFixed(2)} ${oy1.toFixed(2)}`,
-    `A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${ox2.toFixed(2)} ${oy2.toFixed(2)}`,
-    `L ${ix2.toFixed(2)} ${iy2.toFixed(2)}`,
-    `A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${ix1.toFixed(2)} ${iy1.toFixed(2)}`,
-    'Z',
-  ].join(' ');
+export interface HomeWidgetContext {
+  themeId: string | null;
+  settings: ReturnType<typeof parseWidgetStudioSettings>;
+  activeTimer: ActiveTimer | null;
+  progress: ServiceProgress | null;
+  events: ReturnType<typeof buildDisplayEvents>;
+  holidays: ReturnType<typeof buildDisplayHolidays>;
+  now: Date;
 }
 
-function capSegments(segmentCount: number, filledCount: number, max: number) {
-  const count = Math.min(max, Math.max(1, segmentCount));
-  const filled = Math.min(
-    count,
-    Math.round((filledCount / Math.max(1, segmentCount)) * count),
-  );
-  return { count, filled };
+function viewportForDraft(draft: WidgetDraft, viewport?: WidgetViewport): WidgetViewport {
+  if (viewport && viewport.width > 0 && viewport.height > 0) {
+    return viewport;
+  }
+  return WIDGET_SIZE_DP[draft.size];
 }
 
-export function buildCircularTimerSvg(
-  segmentCount: number,
-  filledCount: number,
-  colors: NativeWidgetColors,
-  primary: string,
-  label: string,
-  secondary: string | null,
-  themeId?: string | null,
-): string {
-  const { count, filled } = capSegments(segmentCount, filledCount, 36);
-  const size = 200;
-  const center = size / 2;
-  const outerRadius = center - 6;
-  const innerRadius = outerRadius - 22;
-  const angleStep = 360 / count;
-  const gapAngle = Math.min(1.4, angleStep * 0.22);
-  const segmentSpan = angleStep - gapAngle;
-
-  const colorTheme = getColorTheme(themeId ?? null);
-  const empty = progressEmptyColor(
-    colors.overlayMuted,
-    colors.muted,
-    colorTheme.scheme,
-    false,
-  );
-  const paths = Array.from({ length: count }, (_, index) => {
-    const segmentCenter = index * angleStep + angleStep / 2;
-    const startAngle = segmentCenter - segmentSpan / 2;
-    const endAngle = segmentCenter + segmentSpan / 2;
-    const d = describeSegmentPath(center, center, innerRadius, outerRadius, startAngle, endAngle);
-    const fill = index < filled ? colors.accent : empty;
-    return `<path d="${d}" fill="${fill}"/>`;
-  }).join('');
-
-  const secondaryText = secondary
-    ? `<text x="${center}" y="78" text-anchor="middle" font-family="${typography.fontFamily.sans}" font-size="12" fill="${colors.muted}">${escapeXml(secondary)}</text>`
-    : '';
-
-  return [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">`,
-    paths,
-    secondaryText,
-    `<text x="${center}" y="118" text-anchor="middle" font-family="${typography.fontFamily.display}" font-size="36" fill="${colors.text}">${escapeXml(primary)}</text>`,
-    `<text x="${center}" y="140" text-anchor="middle" font-family="${typography.fontFamily.sans}" font-size="13" fill="${colors.muted}">${escapeXml(label)}</text>`,
-    '</svg>',
-  ].join('');
+function layoutSizeForViewport(draft: WidgetDraft, viewport: WidgetViewport) {
+  const design = WIDGET_SIZE_DP[draft.size];
+  if (
+    Math.abs(viewport.width - design.width) <= 12 &&
+    Math.abs(viewport.height - design.height) <= 12
+  ) {
+    return draft.size;
+  }
+  return inferWidgetPreviewSize(viewport.width, viewport.height);
 }
 
-export function buildLinearBarSvg(
-  segmentCount: number,
-  filledCount: number,
-  colors: NativeWidgetColors,
-  themeId?: string | null,
-  barWidth = 320,
-): string {
-  const { count, filled } = capSegments(segmentCount, filledCount, 48);
-  const width = Math.max(120, Math.round(barWidth));
-  const height = 24;
-  const gap = count > 1 ? 1.5 : 0;
-  const segmentWidth = (width - gap * (count - 1)) / count;
-
-  const colorTheme = getColorTheme(themeId ?? null);
-  const empty = progressEmptyColor(
-    colors.overlayMuted,
-    colors.muted,
-    colorTheme.scheme,
-    false,
-  );
-  const rects = Array.from({ length: count }, (_, index) => {
-    const x = index * (segmentWidth + gap);
-    const fill = index < filled ? colors.accent : empty;
-    return `<rect x="${x.toFixed(2)}" y="0" width="${segmentWidth.toFixed(2)}" height="${height}" fill="${fill}"/>`;
-  }).join('');
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${rects}</svg>`;
-}
-
-function heartPath(cx: number, cy: number, size: number): string {
-  const s = size / 24;
-  const x = cx - size / 2;
-  const y = cy - size / 2;
-  return [
-    `M ${x + 12 * s} ${y + 21 * s}`,
-    `C ${x + 3 * s} ${y + 14 * s} ${x + 1 * s} ${y + 8 * s} ${x + 6 * s} ${y + 4.5 * s}`,
-    `C ${x + 9 * s} ${y + 2.5 * s} ${x + 12 * s} ${y + 4 * s} ${x + 12 * s} ${y + 7 * s}`,
-    `C ${x + 12 * s} ${y + 4 * s} ${x + 15 * s} ${y + 2.5 * s} ${x + 18 * s} ${y + 4.5 * s}`,
-    `C ${x + 23 * s} ${y + 8 * s} ${x + 21 * s} ${y + 14 * s} ${x + 12 * s} ${y + 21 * s}`,
-    'Z',
-  ].join(' ');
-}
-
-export function buildDotGridSvg(
-  segmentCount: number,
-  filledCount: number,
-  cellShape: DotGridCellShape,
-  colors: NativeWidgetColors,
-  _themeId?: string | null,
-  layoutSize: WidgetPreviewSize = 'wide',
-  mode: ProgressBarMode = 'days',
-  totalUnits?: number,
-): string {
-  const total = totalUnits ?? segmentCount;
-  const { count, filled } = capSegments(total, filledCount, 120);
-  const emptyStroke = withAlpha(colors.muted, 0.45);
-  const frame = WIDGET_SIZE_DP[layoutSize];
-  const innerWidth = Math.max(80, frame.width - 24);
-  const innerHeight = Math.max(60, frame.height - 24);
-  const { columns, cellSize: cell, gap } = fitWidgetDotGridLayout(
-    innerWidth,
-    innerHeight,
-    count,
-    mode,
-  );
-  const width = columns * cell + Math.max(0, columns - 1) * gap;
-  const rows = Math.ceil(count / columns);
-  const height = rows * cell + Math.max(0, rows - 1) * gap;
-
-  const cells = Array.from({ length: count }, (_, index) => {
-    const col = index % columns;
-    const row = Math.floor(index / columns);
-    const cx = col * (cell + gap) + cell / 2;
-    const cy = row * (cell + gap) + cell / 2;
-    const isFilled = index < filled;
-    const isFinal = index === count - 1;
-
-    if (cellShape === 'heart') {
-      if (isFilled) {
-        return `<path d="${heartPath(cx, cy, cell)}" fill="${colors.accent}"/>`;
-      }
-      const stroke = isFinal ? colors.accent : emptyStroke;
-      return `<path d="${heartPath(cx, cy, cell)}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
-    }
-
-    if (isFilled) {
-      return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="${colors.accent}"/>`;
-    }
-    const stroke = isFinal ? colors.accent : emptyStroke;
-    return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
-  }).join('');
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${cells}</svg>`;
+function timerMode(kind: WidgetTimerKind, mode: ProgressBarMode): ProgressBarMode {
+  if (kind === 'frame') {
+    return mode;
+  }
+  return normalizeProgressBarMode(kind, mode);
 }
 
 function draftForWidget(
@@ -257,6 +139,8 @@ function draftForWidget(
     return {
       ...defaultDraft(kind),
       progressBarMode: settings.timer.progressBarMode,
+      centerDisplay: settings.timer.centerDisplay,
+      cellShape: settings.timer.cellShape,
       backgroundImageUri: settings.timer.backgroundImageUri,
       backgroundDim: settings.timer.backgroundDim,
       backgroundFocusX: settings.timer.backgroundFocusX,
@@ -266,6 +150,7 @@ function draftForWidget(
   if (catalogId === 'holiday') {
     return {
       ...defaultDraft('holiday'),
+      size: widgetName === 'HolidayWidgetStrip' ? 'strip' : 'small',
       holidayMode: settings.holiday.mode,
       pinnedHolidayId: settings.holiday.pinnedHolidayId,
       backgroundImageUri: settings.holiday.backgroundImageUri,
@@ -274,9 +159,10 @@ function draftForWidget(
       backgroundFocusY: settings.holiday.backgroundFocusY,
     };
   }
-  if (catalogId === 'stats') {
+  if (catalogId === 'stats' || catalogId === 'statsSolo') {
     return {
-      ...defaultDraft('stats'),
+      ...defaultDraft(catalogId),
+      size: widgetName === 'StatsWidgetTall' ? 'tall' : defaultDraft(catalogId).size,
       statMode: settings.stats.mode,
       backgroundImageUri: settings.stats.backgroundImageUri,
       backgroundDim: settings.stats.backgroundDim,
@@ -288,6 +174,8 @@ function draftForWidget(
     return {
       ...defaultDraft(catalogId),
       progressBarMode: settings.timer.progressBarMode,
+      centerDisplay: settings.timer.centerDisplay,
+      cellShape: settings.timer.cellShape,
       backgroundImageUri: settings.timer.backgroundImageUri,
       backgroundDim: settings.timer.backgroundDim,
       backgroundFocusX: settings.timer.backgroundFocusX,
@@ -297,40 +185,47 @@ function draftForWidget(
   return defaultDraft(catalogId);
 }
 
-function timerMode(kind: WidgetTimerKind, mode: ProgressBarMode): ProgressBarMode {
-  if (kind === 'frame') {
-    return mode;
-  }
-  return normalizeProgressBarMode(kind, mode);
-}
-
-function buildTimerProps(
-  draft: WidgetDraft,
-  kind: WidgetTimerKind,
-  themeId: string | null,
-  activeTimer: ActiveTimer | null,
-  progress: ServiceProgress | null,
-): NativeTimerWidgetProps {
+export function buildNativeTimerWidgetProps(options: {
+  draft: WidgetDraft;
+  kind: WidgetTimerKind;
+  themeId: string | null;
+  activeTimer: ActiveTimer | null;
+  progress: ServiceProgress | null;
+  viewport?: WidgetViewport;
+  upcoming?: TimerUpcomingItem | null;
+  backgroundImageUri?: string | null;
+}): NativeTimerWidgetProps {
+  const { draft, kind, themeId, activeTimer, progress } = options;
+  const rawViewport = viewportForDraft(draft, options.viewport);
+  const viewport =
+    kind === 'dotGrid' && inferWidgetPreviewSize(rawViewport.width, rawViewport.height) === 'small'
+      ? {
+          width: Math.max(1, Math.min(rawViewport.width, rawViewport.height)),
+          height: Math.max(1, Math.min(rawViewport.width, rawViewport.height)),
+        }
+      : rawViewport;
   const colorId = draft.colorChoice === 'app' ? themeId : draft.colorChoice;
   const colors = nativeThemeColors(colorId);
+  const onPhoto = Boolean(options.backgroundImageUri ?? draft.backgroundImageUri);
   const mode = timerMode(kind, draft.progressBarMode);
   const labels = activeTimer ? getCenterDisplayLabels(activeTimer.kind) : undefined;
   const centerDisplay = draft.centerDisplay ?? 'remaining';
+  const decimals = 2;
   const center =
     activeTimer && progress
-      ? getCenterDisplayValues(mode, progress, 2, centerDisplay, labels)
-      : { primaryValue: 'вЂ”', unitLabel: 'РЅРµС‚ РґР°С‚', secondaryValue: null };
+      ? getCenterDisplayValues(mode, progress, decimals, centerDisplay, labels)
+      : { primaryValue: WIDGET_EMPTY_PRIMARY, unitLabel: WIDGET_EMPTY_LABEL, secondaryValue: null };
   const linear =
     activeTimer && progress
-      ? getLinearDisplayValues(mode, progress, 2, centerDisplay, labels)
+      ? getLinearDisplayValues(mode, progress, decimals, centerDisplay, labels)
       : null;
   const segmentCount = progress?.segmentCounts[mode] ?? 12;
   const filledCount = progress?.filledSegments[mode] ?? 0;
   const primary =
     kind === 'linear' && linear
       ? linear.mode === 'percent'
-        ? (linear.percentText ?? 'вЂ”')
-        : (linear.primaryValue ?? 'вЂ”')
+        ? (linear.percentText ?? WIDGET_EMPTY_PRIMARY)
+        : (linear.primaryValue ?? WIDGET_EMPTY_PRIMARY)
       : mode === 'percent'
         ? `${center.primaryValue}%`
         : center.primaryValue;
@@ -338,160 +233,124 @@ function buildTimerProps(
     kind === 'linear' && linear && linear.mode !== 'percent'
       ? (linear.unitLabel ?? '')
       : center.unitLabel;
-  const secondary = mode === 'percent' || !center.secondaryValue ? null : `${center.secondaryValue}%`;
-  const dotMetrics =
-    progress && kind === 'dotGrid'
-      ? getDotGridMetrics(mode, progress)
-      : null;
-  const linearBarWidth = WIDGET_SIZE_DP[draft.size].width - 32;
+  const secondary =
+    kind === 'frame' || mode === 'percent' || !center.secondaryValue
+      ? null
+      : `${center.secondaryValue}%`;
+  const dotMetrics = progress && kind === 'dotGrid' ? getDotGridMetrics(mode, progress) : null;
+  const linearScale = widgetContentScale(viewport.width, viewport.height, WIDGET_SIZE_DP.strip);
+  const linearBarWidth = viewport.width - scaleWidgetPx(WIDGET_PADDING.linear, linearScale) * 2;
+  const upcoming = kind === 'frame' && draft.frameShowHoliday ? options.upcoming ?? null : null;
+  const glyph = upcoming ? upcomingItemGlyph(upcoming) : null;
+  const glyphColor = onPhoto ? WIDGET_PHOTO_TEXT : colors.accent;
+  const circularSide = Math.max(1, Math.min(viewport.width, viewport.height));
+  const circularScale = widgetContentScale(circularSide, circularSide, WIDGET_SIZE_DP.small);
+  const circularPad = scaleWidgetPx(WIDGET_PADDING.circular, circularScale);
+  const circularSize = circularGraphicSize(circularSide, circularSide, circularPad);
   const graphicSvg =
     kind === 'circular'
-      ? buildCircularTimerSvg(segmentCount, filledCount, colors, primary, label, secondary, colorId)
+      ? buildCircularRingSvg(segmentCount, filledCount, colors, colorId, onPhoto, circularSize)
       : kind === 'linear'
-        ? buildLinearBarSvg(segmentCount, filledCount, colors, colorId, linearBarWidth)
+        ? buildLinearBarSvg(segmentCount, filledCount, colors, colorId, linearBarWidth, onPhoto)
         : kind === 'dotGrid'
           ? buildDotGridSvg(
               segmentCount,
               dotMetrics?.passed ?? filledCount,
-              'heart',
+              draft.cellShape,
               colors,
               colorId,
-              draft.size,
+              inferWidgetPreviewSize(viewport.width, viewport.height),
               mode,
               dotMetrics?.total,
+              viewport,
             )
-          : '';
+          : upcoming
+            ? buildEventGlyphSvg(glyph, glyphColor)
+            : '';
 
   return {
     kind,
+    width: viewport.width,
+    height: viewport.height,
     primary,
     label,
     secondary,
     graphicSvg,
-    backgroundImageUri: draft.backgroundImageUri,
+    upcomingName: upcoming ? timerUpcomingDisplayName(upcoming) : null,
+    upcomingCountdown: upcoming ? formatTimerUpcomingCountdown(upcoming) : null,
+    backgroundImageUri: options.backgroundImageUri ?? draft.backgroundImageUri,
     backgroundDim: draft.backgroundDim,
     ...colors,
   };
 }
 
-export async function loadHomeWidgetModels(options?: { readOnly?: boolean }) {
-  const useReadOnly = options?.readOnly === true;
-  const records = useReadOnly
-    ? await loadTimerRecordsReadOnly(getConfigsReadOnly)
-    : await loadTimerRecords();
-  const widgetConfigKeys = [
-    CONFIG_KEYS.WIDGET_STUDIO_DATA,
-    CONFIG_KEYS.HOLIDAYS_DATA,
-    CONFIG_KEYS.EVENTS_DATA,
-    CONFIG_KEYS.COLOR_THEME_ID,
-  ] as const;
-  const widgetConfigs = useReadOnly
-    ? await getConfigsReadOnly(widgetConfigKeys)
-    : {
-        [CONFIG_KEYS.WIDGET_STUDIO_DATA]: await getConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA),
-        [CONFIG_KEYS.HOLIDAYS_DATA]: await getConfig(CONFIG_KEYS.HOLIDAYS_DATA),
-        [CONFIG_KEYS.EVENTS_DATA]: await getConfig(CONFIG_KEYS.EVENTS_DATA),
-        [CONFIG_KEYS.COLOR_THEME_ID]: await getConfig(CONFIG_KEYS.COLOR_THEME_ID),
-      };
-  const studioRaw = widgetConfigs[CONFIG_KEYS.WIDGET_STUDIO_DATA];
-  const holidaysRaw = widgetConfigs[CONFIG_KEYS.HOLIDAYS_DATA];
-  const eventsRaw = widgetConfigs[CONFIG_KEYS.EVENTS_DATA];
-  const themeId = widgetConfigs[CONFIG_KEYS.COLOR_THEME_ID];
-  const settings = parseWidgetStudioSettings(studioRaw);
-  const progress = records.activeTimer
-    ? calculateServiceProgress(records.activeTimer.startDate, records.activeTimer.endDate)
-    : null;
-  const now = new Date();
-  const serviceRange = records.activeTimer
-    ? { start: records.activeTimer.startDate, end: records.activeTimer.endDate }
-    : null;
-  const holidays = buildDisplayHolidays(parseHolidaysStorage(holidaysRaw), now, serviceRange);
-  const events = records.activeTimer
-    ? buildDisplayEvents(
-        records.activeTimer.startDate,
-        records.activeTimer.endDate,
-        parseEventsStorage(eventsRaw),
-        now,
-      )
-    : [];
+export function buildNativeHolidayWidgetProps(options: {
+  draft: WidgetDraft;
+  themeId: string | null;
+  upcoming: TimerUpcomingItem | null;
+  now?: Date;
+  viewport?: WidgetViewport;
+  backgroundImageUri?: string | null;
+}): NativeHolidayWidgetProps {
+  const { draft, themeId, upcoming } = options;
+  const viewport = viewportForDraft(draft, options.viewport);
+  const layoutSize = layoutSizeForViewport(draft, viewport);
+  const colorId = draft.colorChoice === 'app' ? themeId : draft.colorChoice;
+  const colors = nativeThemeColors(colorId);
+  const now = options.now ?? new Date();
+  const glyph = upcomingItemGlyph(upcoming);
+  const dateLabel =
+    upcoming?.kind === 'event'
+      ? formatEventDate(upcoming.event.date)
+      : upcoming
+        ? formatHolidayDate(upcoming.holiday)
+        : '';
 
-  const timers: Record<string, NativeTimerWidgetProps> = {};
-  for (const name of ['TimerCircular', 'TimerFrame', 'TimerLinear', 'TimerDotGrid', 'TimerWidget'] as const) {
-    const draft = draftForWidget(settings, name);
-    const kind: WidgetTimerKind =
-      name === 'TimerWidget'
-        ? settings.timer.kind
-        : name === 'TimerFrame'
-          ? 'frame'
-          : name === 'TimerLinear'
-            ? 'linear'
-            : name === 'TimerDotGrid'
-              ? 'dotGrid'
-              : 'circular';
-    timers[name] = buildTimerProps(draft, kind, themeId, records.activeTimer, progress);
-  }
-
-  const holidayDraft = draftForWidget(settings, 'HolidayWidget');
-  const holidayColors = nativeThemeColors(
-    holidayDraft.colorChoice === 'app' ? themeId : holidayDraft.colorChoice,
-  );
-  const upcomingItem = resolveWidgetUpcomingItem(holidayDraft, events, holidays, now);
-  const upcomingDate =
-    upcomingItem?.kind === 'event' ? upcomingItem.event.date : upcomingItem?.holiday.date;
-  const holiday: NativeHolidayWidgetProps = {
-    layoutSize: holidayDraft.size,
-    name: upcomingItem ? timerUpcomingDisplayName(upcomingItem) : 'Нет событий',
-    daysUntil: upcomingItem
-      ? (formatTimerUpcomingCountdown(upcomingItem, now) ?? '')
+  return {
+    layoutSize,
+    width: viewport.width,
+    height: viewport.height,
+    name: upcoming ? timerUpcomingDisplayName(upcoming) : WIDGET_EMPTY_HOLIDAY,
+    daysUntil: upcoming ? (formatTimerUpcomingCountdown(upcoming, now) ?? '') : '',
+    dateLabel,
+    graphicSvg: upcoming
+      ? buildEventGlyphSvg(
+          glyph,
+          options.backgroundImageUri ?? draft.backgroundImageUri ? WIDGET_PHOTO_TEXT : colors.accent,
+        )
       : '',
-    dateLabel: upcomingDate ? format(upcomingDate, 'd MMMM', { locale: ru }) : '',
-    graphicSvg: '',
-    backgroundImageUri: holidayDraft.backgroundImageUri,
-    backgroundDim: holidayDraft.backgroundDim,
-    ...holidayColors,
+    backgroundImageUri: options.backgroundImageUri ?? draft.backgroundImageUri,
+    backgroundDim: draft.backgroundDim,
+    ...colors,
   };
-
-  const statsDraft = draftForWidget(settings, 'StatsWidget');
-  const statsSoloDraft = draftForWidget(settings, 'StatsSoloWidget');
-  const stats = buildNativeStatsWidgetProps(
-    statsDraft,
-    themeId,
-    records.activeTimer,
-    progress,
-    layoutSizeToStatsLayout(statsDraft.size, false),
-  );
-  const statsSolo = buildNativeStatsWidgetProps(
-    statsSoloDraft,
-    themeId,
-    records.activeTimer,
-    progress,
-    'solo',
-  );
-
-  return { timers, holiday, stats, statsSolo };
 }
 
-function buildNativeStatsWidgetProps(
+export function buildNativeStatsWidgetProps(
   draft: WidgetDraft,
   themeId: string | null,
   activeTimer: ActiveTimer | null,
   progress: ServiceProgress | null,
   layout: NativeStatsLayout,
+  viewport?: WidgetViewport,
+  backgroundImageUri?: string | null,
 ): NativeStatsWidgetProps {
+  const size = viewportForDraft(draft, viewport);
   const colors = nativeThemeColors(draft.colorChoice === 'app' ? themeId : draft.colorChoice);
   const base: NativeStatsWidgetProps = {
     layout,
-    elapsedValue: '—',
+    width: size.width,
+    height: size.height,
+    elapsedValue: WIDGET_EMPTY_PRIMARY,
     elapsedLabel: 'дней',
-    remainingValue: '—',
+    remainingValue: WIDGET_EMPTY_PRIMARY,
     remainingLabel: 'дней',
     soloTitle: draft.centerDisplay === 'elapsed' ? 'прошло' : 'осталось',
-    soloValue: '—',
+    soloValue: WIDGET_EMPTY_PRIMARY,
     soloLabel: 'дней',
     elapsedDetailLines: [],
     remainingDetailLines: [],
     soloDetailLines: [],
-    backgroundImageUri: draft.backgroundImageUri,
+    backgroundImageUri: backgroundImageUri ?? draft.backgroundImageUri,
     backgroundDim: draft.backgroundDim,
     ...colors,
   };
@@ -520,6 +379,301 @@ function buildNativeStatsWidgetProps(
   };
 }
 
+function timerKindForName(name: string, settings: HomeWidgetContext['settings']): WidgetTimerKind {
+  if (name === 'TimerFrame') {
+    return 'frame';
+  }
+  if (name === 'TimerLinear') {
+    return 'linear';
+  }
+  if (name === 'TimerDotGrid') {
+    return 'dotGrid';
+  }
+  if (name === 'TimerWidget') {
+    return settings.timer.kind;
+  }
+  return 'circular';
+}
+
+function cropViewportForWidget(widgetName: string, viewport: WidgetViewport): WidgetViewport {
+  const squareDotGrid =
+    widgetName === 'TimerDotGrid' &&
+    inferWidgetPreviewSize(viewport.width, viewport.height) === 'small';
+  if (
+    widgetName !== 'TimerCircular' &&
+    widgetName !== 'TimerWidget' &&
+    widgetName !== 'TimerFrame' &&
+    !squareDotGrid
+  ) {
+    return viewport;
+  }
+  const side = Math.max(1, Math.min(viewport.width, viewport.height));
+  return { width: side, height: side };
+}
+
+async function croppedUri(draft: WidgetDraft, viewport: WidgetViewport): Promise<string | null> {
+  return resolveWidgetBackgroundImage({
+    uri: draft.backgroundImageUri,
+    focusX: draft.backgroundFocusX,
+    focusY: draft.backgroundFocusY,
+    widthDp: viewport.width,
+    heightDp: viewport.height,
+  });
+}
+
+/** Cover-кадр фона: ImageWidget сам растягивает весь файл, без обрезки. */
+async function cropCoverWidgetBackground(
+  draft: WidgetDraft,
+  viewport: WidgetViewport,
+): Promise<string | null> {
+  const uri = normalizeWidgetImageUri(draft.backgroundImageUri);
+  if (!uri) {
+    return null;
+  }
+  if (!uri.startsWith('file://')) {
+    return croppedUri(draft, viewport);
+  }
+
+  try {
+    const source = await manipulateAsync(uri, [], { format: SaveFormat.JPEG });
+    if (source.width < 2 || source.height < 2) {
+      return croppedUri(draft, viewport);
+    }
+    const pixelRatio = Math.min(3, Math.max(1, PixelRatio.get()));
+    const imageDp = widgetImageDp(viewport.width, viewport.height);
+    const container = {
+      width: Math.max(1, Math.round(imageDp.width * pixelRatio)),
+      height: Math.max(1, Math.round(imageDp.height * pixelRatio)),
+    };
+    const crop = coverCropPixels(
+      { width: source.width, height: source.height },
+      container,
+      draft.backgroundFocusX,
+      draft.backgroundFocusY,
+    );
+    const cropped = await manipulateAsync(
+      uri,
+      [
+        {
+          crop: {
+            originX: crop.originX,
+            originY: crop.originY,
+            width: Math.min(crop.width, source.width - crop.originX),
+            height: Math.min(crop.height, source.height - crop.originY),
+          },
+        },
+        { resize: { width: container.width, height: container.height } },
+      ],
+      { compress: 0.85, format: SaveFormat.JPEG },
+    );
+    return normalizeWidgetImageUri(cropped.uri);
+  } catch (error) {
+    logger.error('Не удалось кадрировать фон виджета', error);
+    return croppedUri(draft, viewport);
+  }
+}
+
+export function emptyWidgetColors(): NativeWidgetColors {
+  return nativeThemeColors(null);
+}
+
+export function emptyTimerWidgetProps(
+  kind: WidgetTimerKind,
+  viewport: WidgetViewport,
+  colors: NativeWidgetColors = emptyWidgetColors(),
+): NativeTimerWidgetProps {
+  return {
+    kind,
+    width: viewport.width,
+    height: viewport.height,
+    primary: WIDGET_EMPTY_PRIMARY,
+    label: WIDGET_EMPTY_LABEL,
+    secondary: null,
+    graphicSvg: '',
+    ...colors,
+  };
+}
+
+export function emptyHomeWidgetModels(viewport: WidgetViewport): HomeWidgetModels {
+  const colors = emptyWidgetColors();
+  const timer = emptyTimerWidgetProps('circular', viewport, colors);
+  const holiday: NativeHolidayWidgetProps = {
+    layoutSize: inferWidgetPreviewSize(viewport.width, viewport.height),
+    width: viewport.width,
+    height: viewport.height,
+    name: WIDGET_EMPTY_HOLIDAY,
+    daysUntil: '',
+    dateLabel: '',
+    graphicSvg: '',
+    ...colors,
+  };
+  const stats: NativeStatsWidgetProps = {
+    layout: layoutSizeToStatsLayout('wide', false, viewport),
+    width: viewport.width,
+    height: viewport.height,
+    elapsedValue: WIDGET_EMPTY_PRIMARY,
+    elapsedLabel: 'дней',
+    remainingValue: WIDGET_EMPTY_PRIMARY,
+    remainingLabel: 'дней',
+    soloTitle: 'осталось',
+    soloValue: WIDGET_EMPTY_PRIMARY,
+    soloLabel: 'дней',
+    elapsedDetailLines: [],
+    remainingDetailLines: [],
+    soloDetailLines: [],
+    ...colors,
+  };
+  return {
+    timers: {
+      TimerCircular: timer,
+      TimerFrame: emptyTimerWidgetProps('frame', viewport, colors),
+      TimerLinear: emptyTimerWidgetProps('linear', viewport, colors),
+      TimerDotGrid: emptyTimerWidgetProps('dotGrid', viewport, colors),
+    },
+    holiday,
+    stats,
+    statsSolo: { ...stats, layout: 'solo' },
+  };
+}
+
+export async function loadHomeWidgetContext(options?: { readOnly?: boolean }): Promise<HomeWidgetContext> {
+  const useReadOnly = options?.readOnly === true;
+  const records = useReadOnly
+    ? await loadTimerRecordsReadOnly(getConfigsReadOnly)
+    : await loadTimerRecords();
+  const widgetConfigKeys = [
+    CONFIG_KEYS.WIDGET_STUDIO_DATA,
+    CONFIG_KEYS.HOLIDAYS_DATA,
+    CONFIG_KEYS.EVENTS_DATA,
+    CONFIG_KEYS.COLOR_THEME_ID,
+  ] as const;
+  const widgetConfigs = useReadOnly
+    ? await getConfigsReadOnly(widgetConfigKeys)
+    : {
+        [CONFIG_KEYS.WIDGET_STUDIO_DATA]: await getConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA),
+        [CONFIG_KEYS.HOLIDAYS_DATA]: await getConfig(CONFIG_KEYS.HOLIDAYS_DATA),
+        [CONFIG_KEYS.EVENTS_DATA]: await getConfig(CONFIG_KEYS.EVENTS_DATA),
+        [CONFIG_KEYS.COLOR_THEME_ID]: await getConfig(CONFIG_KEYS.COLOR_THEME_ID),
+      };
+  const settings = parseWidgetStudioSettings(widgetConfigs[CONFIG_KEYS.WIDGET_STUDIO_DATA]);
+  const holidaysRaw = widgetConfigs[CONFIG_KEYS.HOLIDAYS_DATA];
+  const eventsRaw = widgetConfigs[CONFIG_KEYS.EVENTS_DATA];
+  const themeId = widgetConfigs[CONFIG_KEYS.COLOR_THEME_ID];
+  const now = new Date();
+  const serviceRange = records.activeTimer
+    ? { start: records.activeTimer.startDate, end: records.activeTimer.endDate }
+    : null;
+  const holidays = buildDisplayHolidays(parseHolidaysStorage(holidaysRaw), now, serviceRange);
+  const events = records.activeTimer
+    ? buildDisplayEvents(
+        records.activeTimer.startDate,
+        records.activeTimer.endDate,
+        parseEventsStorage(eventsRaw),
+        now,
+      )
+    : [];
+  const progress = records.activeTimer
+    ? calculateServiceProgress(records.activeTimer.startDate, records.activeTimer.endDate)
+    : null;
+
+  return {
+    themeId,
+    settings,
+    activeTimer: records.activeTimer,
+    progress,
+    events,
+    holidays,
+    now,
+  };
+}
+
+export async function buildNamedHomeWidget(
+  ctx: HomeWidgetContext,
+  widgetName: string,
+  viewport?: WidgetViewport,
+): Promise<HomeWidgetModels> {
+  const draft = draftForWidget(ctx.settings, widgetName);
+  const size = viewportForDraft(draft, viewport);
+  const drawSize = widgetName === 'TimerDotGrid' ? cropViewportForWidget(widgetName, size) : size;
+  const cropSize = cropViewportForWidget(widgetName, size);
+  const statsWidget =
+    widgetName === 'StatsWidget' ||
+    widgetName === 'StatsWidgetTall' ||
+    widgetName === 'StatsSoloWidget';
+  const imageUri =
+    widgetName === 'TimerLinear' || statsWidget
+      ? await cropCoverWidgetBackground(draft, cropSize)
+      : await croppedUri(draft, cropSize);
+  const models = emptyHomeWidgetModels(drawSize);
+
+  if (widgetName === 'HolidayWidget' || widgetName === 'HolidayWidgetStrip') {
+    models.holiday = buildNativeHolidayWidgetProps({
+      draft,
+      themeId: ctx.themeId,
+      upcoming: resolveWidgetUpcomingItem(draft, ctx.events, ctx.holidays, ctx.now),
+      now: ctx.now,
+      viewport: size,
+      backgroundImageUri: imageUri,
+    });
+    return models;
+  }
+
+  if (statsWidget) {
+    const solo = widgetName === 'StatsSoloWidget';
+    const stats = buildNativeStatsWidgetProps(
+      draft,
+      ctx.themeId,
+      ctx.activeTimer,
+      ctx.progress,
+      layoutSizeToStatsLayout(draft.size, solo, size),
+      size,
+      imageUri,
+    );
+    if (solo) {
+      models.statsSolo = stats;
+    } else {
+      models.stats = stats;
+    }
+    return models;
+  }
+
+  const timerProps = buildNativeTimerWidgetProps({
+    draft,
+    kind: timerKindForName(widgetName, ctx.settings),
+    themeId: ctx.themeId,
+    activeTimer: ctx.activeTimer,
+    progress: ctx.progress,
+    viewport: drawSize,
+    upcoming: resolveFrameWidgetUpcoming(draft, ctx.events, ctx.holidays, ctx.now),
+    backgroundImageUri: imageUri,
+  });
+  models.timers[widgetName] = timerProps;
+  models.timers.TimerCircular = timerProps;
+  return models;
+}
+
+export async function loadHomeWidgetModels(
+  options?: { readOnly?: boolean; viewport?: WidgetViewport; widgetName?: string },
+): Promise<HomeWidgetModels> {
+  const ctx = await loadHomeWidgetContext({ readOnly: options?.readOnly });
+  if (options?.widgetName) {
+    return buildNamedHomeWidget(ctx, options.widgetName, options.viewport);
+  }
+
+  const models: HomeWidgetModels = {
+    timers: {},
+    holiday: await buildNamedHomeWidget(ctx, 'HolidayWidget').then((item) => item.holiday),
+    stats: await buildNamedHomeWidget(ctx, 'StatsWidget').then((item) => item.stats),
+    statsSolo: await buildNamedHomeWidget(ctx, 'StatsSoloWidget').then((item) => item.statsSolo),
+  };
+
+  for (const name of HOME_TIMER_WIDGET_NAMES) {
+    const built = await buildNamedHomeWidget(ctx, name);
+    models.timers[name] = built.timers[name];
+  }
+  return models;
+}
+
 export async function refreshHomeWidgets(
   _timer?: ActiveTimer | null,
   _progress?: ServiceProgress | null,
@@ -529,39 +683,28 @@ export async function refreshHomeWidgets(
   }
 
   try {
-    const { requestWidgetUpdate } = require('react-native-android-widget') as typeof import('react-native-android-widget');
-    const { TimerWidget } = require('../widgets/TimerWidget') as typeof import('@/widgets/TimerWidget');
-    const { HolidayWidget } = require('../widgets/HolidayWidget') as typeof import('@/widgets/HolidayWidget');
-    const { StatsWidget } = require('../widgets/StatsWidget') as typeof import('@/widgets/StatsWidget');
-    const models = await loadHomeWidgetModels();
-    const timerNames = ['TimerCircular', 'TimerFrame', 'TimerLinear', 'TimerDotGrid', 'TimerWidget'] as const;
+    const { getWidgetInfo, requestWidgetUpdateById } =
+      require('react-native-android-widget') as typeof import('react-native-android-widget');
+    const ctx = await loadHomeWidgetContext();
 
-    await Promise.all([
-      ...timerNames.map((widgetName) =>
-        requestWidgetUpdate({
+    for (const widgetName of HOME_WIDGET_UPDATE_NAMES) {
+      const widgets = await getWidgetInfo(widgetName);
+      for (const info of widgets) {
+        await requestWidgetUpdateById({
           widgetName,
-          renderWidget: () => <TimerWidget {...models.timers[widgetName]} />,
-          widgetNotFound: () => undefined,
-        }),
-      ),
-      requestWidgetUpdate({
-        widgetName: 'HolidayWidget',
-        renderWidget: () => <HolidayWidget {...models.holiday} />,
-        widgetNotFound: () => undefined,
-      }),
-      requestWidgetUpdate({
-        widgetName: 'StatsWidget',
-        renderWidget: () => <StatsWidget {...models.stats} />,
-        widgetNotFound: () => undefined,
-      }),
-      requestWidgetUpdate({
-        widgetName: 'StatsSoloWidget',
-        renderWidget: () => <StatsWidget {...models.statsSolo} />,
-        widgetNotFound: () => undefined,
-      }),
-    ]);
+          widgetId: info.widgetId,
+          renderWidget: async (widgetInfo) => {
+            const models = await buildNamedHomeWidget(ctx, widgetName, {
+              width: widgetInfo.width,
+              height: widgetInfo.height,
+            });
+            return homeWidgetElement(widgetName, models);
+          },
+        });
+      }
+    }
   } catch (error) {
-    logger.error('РќРµ СѓРґР°Р»РѕСЃСЊ РѕР±РЅРѕРІРёС‚СЊ РІРёРґР¶РµС‚С‹', error);
+    logger.error('Не удалось обновить виджеты', error);
   }
 }
 
