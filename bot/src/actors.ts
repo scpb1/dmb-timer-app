@@ -169,6 +169,19 @@ export async function deliverFeedback(ctx: BotContext, feedback: PendingFeedback
   }
 }
 
+const BOT_CREATOR_USERNAME = 'imklvcva';
+
+export function isBotCreator(ctx: BotContext): boolean {
+  const from = ctx.from;
+  if (!from || from.is_bot) {
+    return false;
+  }
+  if (config.adminChatId !== undefined && from.id === config.adminChatId) {
+    return true;
+  }
+  return (from.username?.toLocaleLowerCase('en') ?? '') === BOT_CREATOR_USERNAME;
+}
+
 export async function isGroupAdmin(ctx: BotContext): Promise<boolean> {
   if (!ctx.from || !isGroupChat(ctx.chat)) {
     return false;
@@ -180,6 +193,17 @@ export async function isGroupAdmin(ctx: BotContext): Promise<boolean> {
     console.error('Не проверила права в беседе', error);
     return false;
   }
+}
+
+/** Правила сводок и списков в беседе – админы чата или создатель бота */
+export async function canManageChatRules(ctx: BotContext): Promise<boolean> {
+  if (!ctx.from || !isGroupChat(ctx.chat)) {
+    return false;
+  }
+  if (isBotCreator(ctx)) {
+    return true;
+  }
+  return isGroupAdmin(ctx);
 }
 
 export async function memberOfThisChat(
@@ -215,7 +239,7 @@ export async function beginGroupAdminCallback(ctx: BotContext): Promise<GroupAdm
     await ctx.answerCallbackQuery();
     return undefined;
   }
-  if (!(await isGroupAdmin(ctx))) {
+  if (!(await canManageChatRules(ctx))) {
     await ctx.answerCallbackQuery({ text: copy.digestAdminsOnlyAlert(), show_alert: true });
     return undefined;
   }

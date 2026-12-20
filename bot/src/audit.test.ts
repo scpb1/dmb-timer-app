@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addDays, differenceInCalendarDays } from 'date-fns';
 
-import { catalogDate, defaultEventNames } from './events';
+import {
+  addCalendarMonthsClamped,
+  availableCatalogEvents,
+  buildDisplayEvents,
+  catalogDate,
+  catalogIdFromStartPayload,
+  emptyEvents,
+  withCatalogDisabled,
+  withCatalogEnabled,
+} from './events';
 import { KNOWN_EVENTS } from './knownEvents';
 import { escapeHtml } from './mention';
 import { fromIsoDay, serviceSpanAllowed } from './progress';
@@ -24,24 +33,71 @@ test('срок короче дня и длиннее 800 дней не прин�
 });
 
 test('проценты каталога считаются от длины срока', () => {
-  const half = KNOWN_EVENTS.find((item) => item.id === 'k82');
+  const ten = KNOWN_EVENTS.find((item) => item.id === 'k09');
   const equator = KNOWN_EVENTS.find((item) => item.id === 'k33');
-  assert.ok(half && equator);
+  assert.ok(ten && equator);
   const enlistment = new Date(2024, 0, 1);
   const year = addDays(enlistment, 365);
   const long = addDays(enlistment, 547);
-  const halfYear = catalogDate(half, enlistment, year);
-  const halfLong = catalogDate(half, enlistment, long);
+  const tenYear = catalogDate(ten, enlistment, year);
   const equatorLong = catalogDate(equator, enlistment, long);
-  assert.ok(halfYear && halfLong && equatorLong);
-  assert.equal(differenceInCalendarDays(halfYear, enlistment), Math.floor(365 * 0.5));
-  assert.equal(differenceInCalendarDays(halfLong, enlistment), Math.floor(547 * 0.5));
-  assert.equal(halfLong.getTime(), equatorLong.getTime());
+  assert.ok(tenYear && equatorLong);
+  assert.equal(differenceInCalendarDays(tenYear, enlistment), Math.floor(365 * 0.1));
+  assert.equal(differenceInCalendarDays(equatorLong, enlistment), Math.floor(547 / 2));
+});
+
+test('каталог не дублирует 200 ддд и считает доли от срока', () => {
+  const enlistment = new Date(2024, 0, 1);
+  const demobilization = addDays(enlistment, 365);
+  const names = buildDisplayEvents(emptyEvents(), enlistment, demobilization).map((event) => event.name);
+  assert.ok(names.includes('200 дней до дембеля'));
+  assert.equal(names.filter((name) => name === '200 дней до дембеля' || name === '200 ддд').length, 1);
+  assert.ok(!KNOWN_EVENTS.some((item) => item.name === '50%' || item.name === '25%' || item.name === '75%'));
+  const quarter = KNOWN_EVENTS.find((item) => item.id === 'k21');
+  assert.ok(quarter);
+  const long = addDays(enlistment, 547);
+  const quarterDate = catalogDate(quarter, enlistment, long);
+  assert.ok(quarterDate);
+  assert.equal(differenceInCalendarDays(quarterDate, enlistment), Math.floor(547 * 0.25));
+});
+
+test('удалённое событие каталога возвращается в список других', () => {
+  const enlistment = new Date(2024, 0, 1);
+  const demobilization = addDays(enlistment, 365);
+  const hidden = withCatalogDisabled(emptyEvents(), 'k48');
+  const standing = buildDisplayEvents(hidden, enlistment, demobilization).map((event) => event.name);
+  const other = availableCatalogEvents(hidden, enlistment, demobilization).map((item) => item.name);
+  assert.ok(!standing.includes('100 дней до дембеля'));
+  assert.ok(other.includes('100 дней до дембеля'));
+  const restored = withCatalogEnabled(hidden, 'k48');
+  assert.ok(
+    buildDisplayEvents(restored, enlistment, demobilization).some((event) => event.name === '100 дней до дембеля'),
+  );
+  assert.ok(!availableCatalogEvents(restored, enlistment, demobilization).some((item) => item.id === 'k48'));
+});
+
+test('месяц службы держит число призыва, в коротком месяце – последний день', () => {
+  const enlistment = new Date(2024, 0, 31);
+  const first = addCalendarMonthsClamped(enlistment, 1);
+  const march = addCalendarMonthsClamped(enlistment, 2);
+  assert.equal(first.getMonth(), 1);
+  assert.equal(first.getDate(), 29);
+  assert.equal(march.getMonth(), 2);
+  assert.equal(march.getDate(), 31);
+  const eighth = new Date(2024, 0, 8);
+  const twelfth = addCalendarMonthsClamped(eighth, 11);
+  assert.equal(twelfth.getDate(), 8);
+});
+
+test('ссылка /start добавляет событие по id', () => {
+  assert.equal(catalogIdFromStartPayload('ce_k32'), 'k32');
+  assert.equal(catalogIdFromStartPayload('ce_k79'), 'k21');
+  assert.equal(catalogIdFromStartPayload('ce_нет'), undefined);
 });
 
 test('огромный срок не раздувает автоматические события', () => {
   const enlistment = new Date(2020, 0, 1);
-  const names = defaultEventNames(enlistment, addDays(enlistment, 5000));
+  const names = buildDisplayEvents(emptyEvents(), enlistment, addDays(enlistment, 5000)).map((event) => event.name);
   assert.deepEqual(names, ['Призыв', 'Дембель']);
 });
 
@@ -60,4 +116,41 @@ test('длинная html-строка не обрывается внутри т
 
 test('имя с символами разметки экранируется', () => {
   assert.equal(escapeHtml('мила <3 & Co'), 'мила &lt;3 &amp; Co');
+});
+
+test('парсер настроек понимает частоту и режим ддд', async () => {
+  const { parseTimerSettingsCommand } = await import('./timerSettingsParse');
+  assert.deepEqual(parseTimerSettingsCommand('Частота сводки 10'), {
+    action: 'digest_schedule',
+    schedule: { kind: 'interval', intervalDays: 10, weekday: 1, monthDay: 1 },
+  });
+  assert.deepEqual(parseTimerSettingsCommand('Частота поздравлений понедельник'), {
+    action: 'events_schedule',
+    schedule: { kind: 'weekday', intervalDays: 1, weekday: 1, monthDay: 1 },
+  });
+  assert.deepEqual(parseTimerSettingsCommand('Режим ддд по таймеру'), { action: 'ddd_mode', mode: 'timer' });
+  assert.equal(parseTimerSettingsCommand('Настройки ⚙️')?.action, 'show');
+});
+
+test('в сводке режим «как в ддд» не добавляет лишний календарный день', async () => {
+  const { buildDigestRows } = await import('./digest');
+  const now = new Date(2025, 0, 1, 12, 0, 0);
+  const calendarToday = new Date(2025, 0, 1);
+  const user = {
+    telegramId: 1,
+    username: null,
+    firstName: 'Аня',
+    userName: 'Аня',
+    partnerName: '',
+    enlistmentDate: '2024-01-01',
+    demobilizationDate: '2025-07-19',
+    timeZone: 'Europe/Moscow',
+    events: emptyEvents(),
+    createdAt: '',
+    updatedAt: '',
+  };
+  const calendarRows = buildDigestRows([user], calendarToday, 'calendar', now);
+  const timerRows = buildDigestRows([user], calendarToday, 'timer', now);
+  assert.equal(calendarRows[0]?.sort, 199);
+  assert.equal(timerRows[0]?.sort, 198);
 });

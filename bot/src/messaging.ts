@@ -62,6 +62,7 @@ export async function replyHtmlParts(
     const last = index === parts.length - 1;
     const sent = await ctx.reply(parts[index], {
       parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
       reply_markup: last ? lastMarkup : undefined,
     });
     ids.push(sent.message_id);

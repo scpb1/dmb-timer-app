@@ -5,16 +5,22 @@ import type { BotContext } from './context';
 import { resetStep } from './context';
 import {
   EVENT_NAME_MAX_LENGTH,
+  GRADUATION_EVENT_ID,
+  OATH_EVENT_ID,
+  availableCatalogEvents,
   buildDisplayEvents,
   catalogDate,
-  defaultEventNames,
+  catalogDateFits,
   findKnownEvent,
+  findKnownEventById,
+  isAskCatalogEvent,
   isBetweenService,
-  isBuiltinEventName,
-  listableKnownEvents,
+  isCatalogEnabled,
   parseEventWhen,
   sameEventName,
   savedEventDate,
+  withCatalogDisabled,
+  withCatalogEnabled,
   type DisplayEvent,
   type SavedEvent,
 } from './events';
@@ -26,7 +32,7 @@ import {
   unknownEventKeyboard,
 } from './keyboards';
 import { deleteMessages, forgetDeleteList, replyHtmlParts } from './messaging';
-import { fromIsoDay } from './progress';
+import { fromIsoDay, toIsoDay } from './progress';
 import { hasServiceDates, type DatedUser } from './serviceUser';
 import { saveUser, type UserRecord } from './store';
 import * as copy from './texts';
@@ -62,6 +68,7 @@ export async function showDeleteList(ctx: BotContext, user: UserRecord): Promise
   await forgetDeleteList(ctx);
   ctx.session.step = 'event_delete';
   ctx.session.pendingEventName = undefined;
+  ctx.session.pendingCatalogId = undefined;
   const ids = await replyHtmlParts(
     ctx,
     copy.deleteEventsMessages(events, zonedToday(user.timeZone)),
@@ -70,10 +77,32 @@ export async function showDeleteList(ctx: BotContext, user: UserRecord): Promise
   ctx.session.deleteMessageIds = ids;
 }
 
+function botUsername(ctx: BotContext): string | undefined {
+  return ctx.me.username || undefined;
+}
+
 export async function showKnownCatalog(ctx: BotContext): Promise<void> {
+  const user = await currentUser(ctx);
+  if (!user) {
+    return;
+  }
+  if (!hasServiceDates(user)) {
+    await rejectWithoutDates(ctx);
+    return;
+  }
   ctx.session.step = 'event_pick';
   ctx.session.pendingEventName = undefined;
-  await replyHtmlParts(ctx, copy.knownEventsMessages(), eventCatalogKeyboard());
+  ctx.session.pendingCatalogId = undefined;
+  const oath = findKnownEventById(OATH_EVENT_ID);
+  const graduation = findKnownEventById(GRADUATION_EVENT_ID);
+  await replyHtmlParts(
+    ctx,
+    copy.knownEventsMessages(user, botUsername(ctx)),
+    eventCatalogKeyboard({
+      showOath: Boolean(oath && !isCatalogEnabled(oath, user.events)),
+      showGraduation: Boolean(graduation && !isCatalogEnabled(graduation, user.events)),
+    }),
+  );
 }
 
 async function rejectWithoutDates(ctx: BotContext): Promise<void> {
@@ -83,6 +112,15 @@ async function rejectWithoutDates(ctx: BotContext): Promise<void> {
 
 export async function addKnownEvent(ctx: BotContext, user: UserRecord, rawName: string): Promise<void> {
   const known = findKnownEvent(rawName);
+  if (!known) {
+    await ctx.reply(copy.unknownEvent(await girlName(ctx)), { reply_markup: unknownEventKeyboard() });
+    return;
+  }
+  await addKnownEventById(ctx, user, known.id);
+}
+
+export async function addKnownEventById(ctx: BotContext, user: UserRecord, rawId: string): Promise<void> {
+  const known = findKnownEventById(rawId);
   if (!known) {
     await ctx.reply(copy.unknownEvent(await girlName(ctx)), { reply_markup: unknownEventKeyboard() });
     return;
@@ -98,35 +136,31 @@ export async function addKnownEvent(ctx: BotContext, user: UserRecord, rawName: 
     await rejectWithoutDates(ctx);
     return;
   }
-  const alreadyDefault = defaultEventNames(enlistment, demobilization).some((name) =>
-    sameEventName(name, known.name),
-  );
-  const alreadyAdded =
-    user.events.addedCatalogIds.includes(known.id) ||
-    user.events.customEvents.some((event) => sameEventName(event.name, known.name));
-  if (alreadyDefault || alreadyAdded) {
+  if (isCatalogEnabled(known, user.events)) {
     await ctx.reply(copy.eventAlreadyThere(known.name));
     return;
   }
-  if (known.kind === 'ask') {
+  if (user.events.customEvents.some((event) => sameEventName(event.name, known.name))) {
+    await ctx.reply(copy.eventAlreadyThere(known.name));
+    return;
+  }
+  if (isAskCatalogEvent(known)) {
     ctx.session.step = 'event_date';
     ctx.session.pendingEventName = known.name;
+    ctx.session.pendingCatalogId = known.id;
     await ctx.reply(copy.askKnownEventDate(known.name), { reply_markup: eventBackKeyboard() });
     return;
   }
 
   const date = catalogDate(known, enlistment, demobilization);
-  if (!date || !isBetweenService(date, enlistment, demobilization)) {
+  if (!date || !catalogDateFits(known, date, enlistment, demobilization)) {
     await ctx.reply(copy.eventOutsideService(await girlName(ctx)));
     return;
   }
 
   const next = await saveUser({
     ...user,
-    events: {
-      ...user.events,
-      addedCatalogIds: [...user.events.addedCatalogIds, known.id],
-    },
+    events: withCatalogEnabled(user.events, known.id),
   });
   resetStep(ctx);
   await ctx.reply(copy.eventAdded(known.name), { reply_markup: mainKeyboard() });
@@ -209,13 +243,46 @@ export async function saveCustomEvent(ctx: BotContext, user: UserRecord, text: s
 }
 
 export async function saveKnownDate(ctx: BotContext, user: UserRecord, text: string): Promise<void> {
+  const catalogId = ctx.session.pendingCatalogId?.trim();
   const name = ctx.session.pendingEventName?.trim();
   const when = parseEventWhen(text);
   if (!name || name.length > EVENT_NAME_MAX_LENGTH || !when) {
     await ctx.reply(copy.badEventInput(await girlName(ctx)), { reply_markup: eventBackKeyboard() });
     return;
   }
-  await storeSavedEvent(ctx, user, name, when);
+  if (!catalogId) {
+    await storeSavedEvent(ctx, user, name, when);
+    return;
+  }
+  if (!hasServiceDates(user)) {
+    await rejectWithoutDates(ctx);
+    return;
+  }
+  const enlistment = fromIsoDay(user.enlistmentDate);
+  const demobilization = fromIsoDay(user.demobilizationDate);
+  if (!enlistment || !demobilization) {
+    await rejectWithoutDates(ctx);
+    return;
+  }
+  const saved: SavedEvent = {
+    id: catalogId,
+    name,
+    kind: when.kind,
+    days: when.kind === 'date' ? undefined : when.days,
+    date: when.kind === 'date' ? when.date : undefined,
+  };
+  const date = savedEventDate(saved, enlistment, demobilization);
+  if (!date || !isBetweenService(date, enlistment, demobilization)) {
+    await ctx.reply(copy.eventOutsideService(await girlName(ctx)), { reply_markup: eventBackKeyboard() });
+    return;
+  }
+  const next = await saveUser({
+    ...user,
+    events: withCatalogEnabled(user.events, catalogId, toIsoDay(date)),
+  });
+  resetStep(ctx);
+  await ctx.reply(copy.eventAdded(name), { reply_markup: mainKeyboard() });
+  await replyEvents(ctx, next);
 }
 
 export async function handleDeleteChoice(ctx: BotContext, user: UserRecord, text: string): Promise<void> {
@@ -228,11 +295,17 @@ export async function handleDeleteChoice(ctx: BotContext, user: UserRecord, text
 
   const chosen = numbers.map((number) => events[number - 1]);
   const ids = new Set(chosen.map((event) => event.id));
+  let eventsStorage = user.events;
+  for (const id of ids) {
+    if (findKnownEventById(id)) {
+      eventsStorage = withCatalogDisabled(eventsStorage, id);
+    }
+  }
   const next = await saveUser({
     ...user,
     events: {
-      addedCatalogIds: user.events.addedCatalogIds.filter((id) => !ids.has(id)),
-      customEvents: user.events.customEvents.filter((item) => !ids.has(item.id)),
+      ...eventsStorage,
+      customEvents: eventsStorage.customEvents.filter((item) => !ids.has(item.id)),
     },
   });
   const listIds = ctx.session.deleteMessageIds ?? [];
@@ -247,32 +320,7 @@ export async function handleDeleteChoice(ctx: BotContext, user: UserRecord, text
 function catalogIdsToAdd(user: DatedUser): string[] {
   const enlistment = fromIsoDay(user.enlistmentDate);
   const demobilization = fromIsoDay(user.demobilizationDate);
-  if (!enlistment || !demobilization) {
-    return [];
-  }
-  const defaultNames = defaultEventNames(enlistment, demobilization);
-  const addedIds = new Set(user.events.addedCatalogIds);
-  const customNames = user.events.customEvents.map((event) => event.name);
-  const toAdd: string[] = [];
-
-  for (const known of listableKnownEvents()) {
-    if (known.kind === 'ask' || addedIds.has(known.id) || isBuiltinEventName(known.name)) {
-      continue;
-    }
-    if (defaultNames.some((name) => sameEventName(name, known.name))) {
-      continue;
-    }
-    if (customNames.some((name) => sameEventName(name, known.name))) {
-      continue;
-    }
-    const date = catalogDate(known, enlistment, demobilization);
-    if (!date || !isBetweenService(date, enlistment, demobilization)) {
-      continue;
-    }
-    toAdd.push(known.id);
-    addedIds.add(known.id);
-  }
-  return toAdd;
+  return availableCatalogEvents(user.events, enlistment, demobilization).map((item) => item.id);
 }
 
 export async function onHolidaysCommand(ctx: BotContext): Promise<void> {
@@ -291,6 +339,7 @@ export async function onEventAdd(ctx: BotContext): Promise<void> {
   await forgetDeleteList(ctx);
   ctx.session.step = 'event_custom';
   ctx.session.pendingEventName = undefined;
+  ctx.session.pendingCatalogId = undefined;
   await ctx.reply(copy.askCustomEvent(), {
     parse_mode: 'HTML',
     reply_markup: eventBackKeyboard(),
@@ -303,6 +352,18 @@ export async function onEventCatalog(ctx: BotContext): Promise<void> {
   }
   await forgetDeleteList(ctx);
   await showKnownCatalog(ctx);
+}
+
+export async function onEventPickCatalog(ctx: BotContext, rawId: string): Promise<void> {
+  if (!(await takePrivateCallback(ctx))) {
+    return;
+  }
+  const user = await currentUser(ctx);
+  if (!user) {
+    return;
+  }
+  await forgetDeleteList(ctx);
+  await addKnownEventById(ctx, user, rawId);
 }
 
 export async function onEventAddAll(ctx: BotContext): Promise<void> {
@@ -326,12 +387,13 @@ export async function onEventAddAll(ctx: BotContext): Promise<void> {
     return;
   }
 
+  let events = user.events;
+  for (const id of toAdd) {
+    events = withCatalogEnabled(events, id);
+  }
   const next = await saveUser({
     ...user,
-    events: {
-      ...user.events,
-      addedCatalogIds: [...user.events.addedCatalogIds, ...toAdd],
-    },
+    events,
   });
   resetStep(ctx);
   await ctx.reply(copy.eventsAllAdded(toAdd.length), { reply_markup: mainKeyboard() });

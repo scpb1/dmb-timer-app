@@ -1,6 +1,5 @@
 import {
   addDays,
-  addMonths,
   differenceInCalendarDays,
   endOfMonth,
   format,
@@ -11,13 +10,20 @@ import { ru } from 'date-fns/locale';
 
 import { TELEGRAM_MESSAGE_LIMIT } from './limits';
 import { escapeHtml } from './mention';
-import { formatDays, fromIsoDay, inflectMonths, MAX_SERVICE_DAYS, parseFullDate, toIsoDay } from './progress';
-import { KNOWN_EVENTS, type CatalogEvent } from './knownEvents';
+import { formatDays, fromIsoDay, MAX_SERVICE_DAYS, parseFullDate, toIsoDay } from './progress';
+import {
+  CATALOG_ID_ALIASES,
+  GRADUATION_EVENT_ID,
+  KNOWN_EVENTS,
+  OATH_EVENT_ID,
+  type CatalogEvent,
+} from './knownEvents';
 
 export type { CatalogKind, CatalogEvent } from './knownEvents';
-export { KNOWN_EVENTS };
+export { GRADUATION_EVENT_ID, KNOWN_EVENTS, OATH_EVENT_ID };
 
 export const EVENT_NAME_MAX_LENGTH = 80;
+export const ADD_CATALOG_PAYLOAD_PREFIX = 'ce_';
 export { TELEGRAM_MESSAGE_LIMIT };
 
 export interface SavedEvent {
@@ -30,7 +36,9 @@ export interface SavedEvent {
 
 export interface EventsStorage {
   addedCatalogIds: string[];
+  hiddenCatalogIds: string[];
   customEvents: SavedEvent[];
+  catalogDates: Record<string, string>;
 }
 
 export interface DisplayEvent {
@@ -42,23 +50,39 @@ export interface DisplayEvent {
   keep: boolean;
 }
 
-
+const catalogById = new Map<string, CatalogEvent>();
 const catalogByKey = new Map<string, CatalogEvent>();
 
 for (const item of KNOWN_EVENTS) {
+  catalogById.set(item.id, item);
   for (const key of nameKeys(item.name)) {
     if (!catalogByKey.has(key)) {
       catalogByKey.set(key, item);
     }
   }
+  for (const alias of item.aliases ?? []) {
+    for (const key of nameKeys(alias)) {
+      if (!catalogByKey.has(key)) {
+        catalogByKey.set(key, item);
+      }
+    }
+  }
 }
 
 export function emptyEvents(): EventsStorage {
-  return { addedCatalogIds: [], customEvents: [] };
+  return { addedCatalogIds: [], hiddenCatalogIds: [], customEvents: [], catalogDates: {} };
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function resolveCatalogId(id: string): string {
+  return CATALOG_ID_ALIASES[id] ?? id;
+}
+
+export function findKnownEventById(id: string): CatalogEvent | undefined {
+  return catalogById.get(resolveCatalogId(id));
 }
 
 export function normalizeEvents(value: unknown): EventsStorage {
@@ -70,10 +94,40 @@ export function normalizeEvents(value: unknown): EventsStorage {
   if (!Array.isArray(addedCatalogIds) || !Array.isArray(customEvents)) {
     return emptyEvents();
   }
+  const hiddenRaw = value.hiddenCatalogIds;
+  const datesRaw = value.catalogDates;
+  const catalogDates: Record<string, string> = {};
+  if (isPlainRecord(datesRaw)) {
+    for (const [rawId, date] of Object.entries(datesRaw)) {
+      if (typeof date !== 'string' || !fromIsoDay(date)) {
+        continue;
+      }
+      catalogDates[resolveCatalogId(rawId)] = date;
+    }
+  }
   return {
-    addedCatalogIds: addedCatalogIds.filter((id): id is string => typeof id === 'string'),
+    addedCatalogIds: uniqueIds(addedCatalogIds),
+    hiddenCatalogIds: uniqueIds(Array.isArray(hiddenRaw) ? hiddenRaw : []),
     customEvents: customEvents.filter(isSavedEvent),
+    catalogDates,
   };
+}
+
+function uniqueIds(values: unknown[]): string[] {
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const value of values) {
+    if (typeof value !== 'string' || !value) {
+      continue;
+    }
+    const id = resolveCatalogId(value);
+    if (!findKnownEventById(id) || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
 }
 
 export function normalizeEventName(value: string): string {
@@ -89,26 +143,49 @@ export function findKnownEvent(input: string): CatalogEvent | undefined {
   return key ? catalogByKey.get(key) : undefined;
 }
 
-const BUILTIN_EVENT_NAMES = new Set([
-  'призыв',
-  'дембель',
-  'экватор',
-  'прошла 1/4 службы',
-  'прошло 3/4 службы',
-  'прошла 1/3 службы',
-  'прошло 2/3 службы',
-  'светофор красный',
-  'светофор желтый',
-  'светофор зеленый',
-]);
-
-export function isBuiltinEventName(name: string): boolean {
-  const key = normalizeEventName(name);
-  return BUILTIN_EVENT_NAMES.has(key) || /^\d+ месяц(?:а|ев)? службы$/.test(key);
+export function isAskCatalogEvent(item: CatalogEvent): boolean {
+  return item.kind === 'ask';
 }
 
-export function listableKnownEvents(): CatalogEvent[] {
-  return KNOWN_EVENTS.filter((item) => !isBuiltinEventName(item.name));
+export function isCatalogEnabled(item: CatalogEvent, storage: EventsStorage): boolean {
+  const id = item.id;
+  if (storage.hiddenCatalogIds.includes(id)) {
+    return false;
+  }
+  if (isAskCatalogEvent(item)) {
+    return Boolean(storage.catalogDates[id]) || storage.addedCatalogIds.includes(id);
+  }
+  if (item.onByDefault) {
+    return true;
+  }
+  return storage.addedCatalogIds.includes(id);
+}
+
+export function withCatalogEnabled(storage: EventsStorage, id: string, date?: string): EventsStorage {
+  const canonical = resolveCatalogId(id);
+  const hiddenCatalogIds = storage.hiddenCatalogIds.filter((item) => item !== canonical);
+  const addedCatalogIds = storage.addedCatalogIds.includes(canonical)
+    ? storage.addedCatalogIds
+    : [...storage.addedCatalogIds, canonical];
+  const catalogDates = { ...storage.catalogDates };
+  if (date) {
+    catalogDates[canonical] = date;
+  }
+  return { ...storage, addedCatalogIds, hiddenCatalogIds, catalogDates };
+}
+
+export function withCatalogDisabled(storage: EventsStorage, id: string): EventsStorage {
+  const canonical = resolveCatalogId(id);
+  const catalogDates = { ...storage.catalogDates };
+  delete catalogDates[canonical];
+  return {
+    ...storage,
+    addedCatalogIds: storage.addedCatalogIds.filter((item) => item !== canonical),
+    hiddenCatalogIds: storage.hiddenCatalogIds.includes(canonical)
+      ? storage.hiddenCatalogIds
+      : [...storage.hiddenCatalogIds, canonical],
+    catalogDates,
+  };
 }
 
 export function isBetweenService(date: Date, enlistment: Date, demobilization: Date): boolean {
@@ -118,8 +195,38 @@ export function isBetweenService(date: Date, enlistment: Date, demobilization: D
   return day > enlist && day < demob;
 }
 
-export function formatCatalogLine(item: CatalogEvent): string {
-  const name = `<b>${escapeHtml(item.name)}</b>`;
+export function catalogDateFits(
+  item: CatalogEvent,
+  date: Date,
+  enlistment: Date,
+  demobilization: Date,
+): boolean {
+  const day = startOfDay(date).getTime();
+  const enlist = startOfDay(enlistment).getTime();
+  const demob = startOfDay(demobilization).getTime();
+  if (item.kind === 'dpp' && item.days === 0) {
+    return day === enlist;
+  }
+  if (item.kind === 'ddd' && item.days === 0) {
+    return day === demob;
+  }
+  return day > enlist && day < demob;
+}
+
+/** Тот же календарный день, что и база. Если в месяце нет такого числа – последний день месяца. */
+export function addCalendarMonthsClamped(base: Date, months: number): Date {
+  const start = startOfDay(base);
+  const first = new Date(start.getFullYear(), start.getMonth() + months, 1);
+  const lastDay = endOfMonth(first).getDate();
+  const day = Math.min(start.getDate(), lastDay);
+  return startOfDay(new Date(first.getFullYear(), first.getMonth(), day));
+}
+
+export function formatCatalogLine(item: CatalogEvent, botUsername?: string): string {
+  const title = escapeHtml(item.name);
+  const name = botUsername
+    ? `<a href="${catalogAddUrl(botUsername, item.id)}"><b>${title}</b></a>`
+    : `<b>${title}</b>`;
   if (item.kind === 'dpp' && item.days !== undefined) {
     return `${name} (${escapeHtml(formatDays(item.days))} после призыва)`;
   }
@@ -132,13 +239,66 @@ export function formatCatalogLine(item: CatalogEvent): string {
   if (item.kind === 'share' && item.share !== undefined) {
     return `${name} (доля срока)`;
   }
+  if (item.kind === 'month' && item.months !== undefined) {
+    return `${name} (тот же день месяца)`;
+  }
+  if (item.kind === 'demobMonth') {
+    return `${name} (месяц до дембеля)`;
+  }
   return name;
 }
 
-export function catalogMessages(): { parts: string[]; fitsOne: boolean; length: number } {
-  const lines = listableKnownEvents().map(formatCatalogLine);
+export function catalogAddUrl(botUsername: string, id: string): string {
+  return `https://t.me/${botUsername}?start=${ADD_CATALOG_PAYLOAD_PREFIX}${id}`;
+}
+
+export function catalogIdFromStartPayload(payload: string): string | undefined {
+  const raw = payload.trim().split(/[\s@]/, 1)[0] ?? '';
+  if (!raw.startsWith(ADD_CATALOG_PAYLOAD_PREFIX)) {
+    return undefined;
+  }
+  const id = raw.slice(ADD_CATALOG_PAYLOAD_PREFIX.length);
+  return findKnownEventById(id)?.id;
+}
+
+export function availableCatalogEvents(
+  storage: EventsStorage,
+  enlistment: Date | null,
+  demobilization: Date | null,
+): CatalogEvent[] {
+  if (!enlistment || !demobilization) {
+    return [];
+  }
+  const items: CatalogEvent[] = [];
+  for (const item of KNOWN_EVENTS) {
+    if (isAskCatalogEvent(item) || isCatalogEnabled(item, storage)) {
+      continue;
+    }
+    const date = catalogDate(item, enlistment, demobilization);
+    if (!date || !catalogDateFits(item, date, enlistment, demobilization)) {
+      continue;
+    }
+    items.push(item);
+  }
+  return items.sort((a, b) => {
+    const left = catalogDate(a, enlistment, demobilization)?.getTime() ?? 0;
+    const right = catalogDate(b, enlistment, demobilization)?.getTime() ?? 0;
+    return left - right || a.name.localeCompare(b.name, 'ru');
+  });
+}
+
+export function catalogMessages(
+  items: CatalogEvent[],
+  botUsername?: string,
+): { parts: string[]; fitsOne: boolean; length: number } {
+  const lines = items.map((item) => formatCatalogLine(item, botUsername));
   const header = '<b>Я знаю эти события:</b>\n\n';
-  const footer = '\n\nНапиши его название и я сама добавлю его.';
+  const footer = catalogFooter(botUsername);
+  const empty = '<b>Я знаю эти события:</b>\n\nСейчас из каталога ничего не осталось добавить.';
+  if (lines.length === 0) {
+    const text = `${empty}${footer}`;
+    return { parts: [text], fitsOne: true, length: text.length };
+  }
   const single = `${header}${lines.join('\n')}${footer}`;
   if (single.length <= TELEGRAM_MESSAGE_LIMIT) {
     return { parts: [single], fitsOne: true, length: single.length };
@@ -171,6 +331,21 @@ export function catalogMessages(): { parts: string[]; fitsOne: boolean; length: 
   return { parts, fitsOne: false, length: single.length };
 }
 
+function catalogFooter(botUsername?: string): string {
+  const nameHint = '\n\nНапиши его название и я сама добавлю его.';
+  const oath = catalogAskLink('присяги', OATH_EVENT_ID, botUsername);
+  const graduation = catalogAskLink('выпускного', GRADUATION_EVENT_ID, botUsername);
+  return `${nameHint}\n\nУкажи дату ${oath} и ${graduation}`;
+}
+
+function catalogAskLink(label: string, id: string, botUsername?: string): string {
+  const text = escapeHtml(label);
+  if (!botUsername) {
+    return text;
+  }
+  return `<a href="${catalogAddUrl(botUsername, id)}">${text}</a>`;
+}
+
 export function parseEventWhen(
   input: string,
 ): { kind: 'date'; date: string } | { kind: 'dpp' | 'ddd'; days: number } | null {
@@ -190,6 +365,55 @@ export function parseEventWhen(
   return { kind: 'date', date: toIsoDay(date) };
 }
 
+export const SAME_DAY_EVENT_JOIN = ' / ';
+
+export function joinEventNames(names: string[]): string {
+  return names.join(SAME_DAY_EVENT_JOIN);
+}
+
+export interface SameDayDisplayEvent {
+  date: Date;
+  names: string[];
+  isPast: boolean;
+  removable: boolean;
+  keep: boolean;
+  ids: string[];
+}
+
+export function groupDisplayEventsByDay(events: DisplayEvent[]): SameDayDisplayEvent[] {
+  const groups = new Map<number, SameDayDisplayEvent>();
+  for (const event of events) {
+    const day = startOfDay(event.date).getTime();
+    let group = groups.get(day);
+    if (!group) {
+      group = {
+        date: startOfDay(event.date),
+        names: [],
+        isPast: event.isPast,
+        removable: event.removable,
+        keep: event.keep,
+        ids: [],
+      };
+      groups.set(day, group);
+    }
+    group.names.push(event.name);
+    group.isPast = group.isPast && event.isPast;
+    group.removable = group.removable || event.removable;
+    group.keep = group.keep || event.keep;
+    group.ids.push(event.id);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      names: [...group.names].sort((a, b) => a.localeCompare(b, 'ru')),
+    }))
+    .sort(
+      (a, b) =>
+        a.date.getTime() - b.date.getTime() ||
+        joinEventNames(a.names).localeCompare(joinEventNames(b.names), 'ru'),
+    );
+}
+
 export function buildDisplayEvents(
   storage: EventsStorage,
   enlistment: Date | null,
@@ -198,33 +422,39 @@ export function buildDisplayEvents(
 ): DisplayEvent[] {
   const today = startOfDay(now);
   const events: DisplayEvent[] = [];
+  const seenNames = new Set<string>();
 
   if (enlistment && demobilization) {
-    for (const item of defaultEvents(enlistment, demobilization)) {
-      events.push({
-        ...item,
-        isPast: startOfDay(item.date) < today,
-        removable: false,
-        keep: item.id === 'def-enlistment' || item.id === 'def-demobilization',
-      });
-    }
-    for (const id of storage.addedCatalogIds) {
-      const known = KNOWN_EVENTS.find((item) => item.id === id);
-      if (!known || known.kind === 'ask') {
+    const totalDays = differenceInCalendarDays(startOfDay(demobilization), startOfDay(enlistment));
+    const spanOk = totalDays >= 1 && totalDays <= MAX_SERVICE_DAYS;
+    for (const item of KNOWN_EVENTS) {
+      if (!isCatalogEnabled(item, storage)) {
         continue;
       }
-      const date = catalogDate(known, enlistment, demobilization);
+      if (!spanOk && item.id !== 'k01' && item.id !== 'k76') {
+        continue;
+      }
+      const date = isAskCatalogEvent(item)
+        ? askEventDate(item, storage)
+        : catalogDate(item, enlistment, demobilization);
       if (!date) {
         continue;
       }
+      if (!isAskCatalogEvent(item) && !catalogDateFits(item, date, enlistment, demobilization)) {
+        continue;
+      }
+      if (isAskCatalogEvent(item) && !isBetweenService(date, enlistment, demobilization)) {
+        continue;
+      }
       events.push({
-        id: known.id,
-        name: known.name,
+        id: item.id,
+        name: item.name,
         date,
         isPast: startOfDay(date) < today,
         removable: true,
         keep: false,
       });
+      seenNames.add(normalizeEventName(item.name));
     }
   }
 
@@ -233,6 +463,11 @@ export function buildDisplayEvents(
     if (!date || (enlistment && demobilization && !isBetweenService(date, enlistment, demobilization))) {
       continue;
     }
+    const nameKey = normalizeEventName(custom.name);
+    if (seenNames.has(nameKey)) {
+      continue;
+    }
+    seenNames.add(nameKey);
     events.push({
       id: custom.id,
       name: custom.name,
@@ -244,6 +479,11 @@ export function buildDisplayEvents(
   }
 
   return events.sort((a, b) => a.date.getTime() - b.date.getTime() || a.name.localeCompare(b.name, 'ru'));
+}
+
+function askEventDate(item: CatalogEvent, storage: EventsStorage): Date | null {
+  const iso = storage.catalogDates[item.id];
+  return iso ? fromIsoDay(iso) : null;
 }
 
 export function findNextUpcomingEvent(
@@ -301,7 +541,7 @@ export function eventsOnDate(
 ): string[] {
   const today = startOfDay(day);
   const cacheKey = eventDayCacheOn
-    ? `${enlistment?.getTime() ?? ''}:${demobilization?.getTime() ?? ''}:${today.getTime()}:${storage.addedCatalogIds.join(',')}:${storage.customEvents.map((item) => item.id).join(',')}`
+    ? `${enlistment?.getTime() ?? ''}:${demobilization?.getTime() ?? ''}:${today.getTime()}:${storage.addedCatalogIds.join(',')}:${storage.hiddenCatalogIds.join(',')}:${Object.keys(storage.catalogDates).join(',')}:${storage.customEvents.map((item) => item.id).join(',')}`
     : '';
   if (cacheKey) {
     const cached = eventDayCache.get(cacheKey);
@@ -310,16 +550,10 @@ export function eventsOnDate(
     }
   }
   const names: string[] = [];
-  const seen = new Set<string>();
   for (const event of buildDisplayEvents(storage, enlistment, demobilization, today)) {
     if (startOfDay(event.date).getTime() !== today.getTime()) {
       continue;
     }
-    const key = normalizeEventName(event.name);
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
     names.push(event.name);
   }
   if (cacheKey) {
@@ -329,7 +563,21 @@ export function eventsOnDate(
 }
 
 export function formatEventLine(event: DisplayEvent, today: Date): string {
-  const day = startOfDay(event.date).getTime();
+  return formatSameDayEventLine(
+    {
+      date: event.date,
+      names: [event.name],
+      isPast: event.isPast,
+      removable: event.removable,
+      keep: event.keep,
+      ids: [event.id],
+    },
+    today,
+  );
+}
+
+export function formatSameDayEventLine(group: SameDayDisplayEvent, today: Date): string {
+  const day = startOfDay(group.date).getTime();
   const now = startOfDay(today).getTime();
   let emoji = '⏳';
   if (day < now) {
@@ -337,8 +585,8 @@ export function formatEventLine(event: DisplayEvent, today: Date): string {
   } else if (day === now) {
     emoji = '🏅';
   }
-  const title = escapeHtml(event.name.trim() || event.name);
-  const date = escapeHtml(format(event.date, 'd MMMM yyyy', { locale: ru }));
+  const title = escapeHtml(joinEventNames(group.names.map((name) => name.trim() || name)));
+  const date = escapeHtml(format(group.date, 'd MMMM yyyy', { locale: ru }));
   return `${emoji} <b>${title}</b>\n${date}`;
 }
 
@@ -359,10 +607,10 @@ export function catalogDate(
   } else if (item.kind === 'ddd' && item.days !== undefined) {
     date = addDays(demob, -item.days);
   } else if (item.kind === 'month' && item.months) {
-    const monthDate = startOfDay(addMonths(enlist, item.months));
+    const monthDate = addCalendarMonthsClamped(enlist, item.months);
     date = monthDate < demob ? monthDate : null;
   } else if (item.kind === 'demobMonth') {
-    date = startOfDay(addMonths(demob, -1));
+    date = addCalendarMonthsClamped(demob, -1);
   } else if (item.kind === 'equator') {
     date = addDays(enlist, Math.floor(differenceInCalendarDays(demob, enlist) / 2));
   } else if (item.kind === 'share' && item.share !== undefined && item.share > 0 && item.share < 1) {
@@ -397,88 +645,6 @@ export function savedEventDate(
     enlistment,
     demobilization,
   );
-}
-
-export function defaultEventNames(enlistment: Date, demobilization: Date): string[] {
-  return defaultEvents(enlistment, demobilization).map((event) => event.name);
-}
-
-function defaultEvents(enlistment: Date, demobilization: Date): Array<{ id: string; name: string; date: Date }> {
-  const enlist = startOfDay(enlistment);
-  const demob = startOfDay(demobilization);
-  const totalDays = differenceInCalendarDays(demob, enlist);
-  if (totalDays < 1 || totalDays > MAX_SERVICE_DAYS) {
-    return [
-      { id: 'def-enlistment', name: 'Призыв', date: enlist },
-      { id: 'def-demobilization', name: 'Дембель', date: demob },
-    ];
-  }
-  const events: Array<{ id: string; name: string; date: Date }> = [
-    { id: 'def-enlistment', name: 'Призыв', date: enlist },
-  ];
-
-  let monthIndex = 1;
-  let monthDate = startOfDay(addMonths(enlist, monthIndex));
-  while (monthDate < demob) {
-    events.push({ id: `def-month-${monthIndex}`, name: monthServiceName(monthIndex), date: monthDate });
-    monthIndex += 1;
-    monthDate = startOfDay(addMonths(enlist, monthIndex));
-  }
-
-  for (let daysPassed = 100; daysPassed < totalDays; daysPassed += 100) {
-    events.push({ id: `def-dpp-${daysPassed}`, name: `${daysPassed} дпп`, date: addDays(enlist, daysPassed) });
-  }
-  for (let daysLeft = 100; daysLeft < totalDays; daysLeft += 100) {
-    events.push({ id: `def-ddd-${daysLeft}`, name: `${daysLeft} ддд`, date: addDays(demob, -daysLeft) });
-  }
-
-  const equatorDay = Math.floor(totalDays / 2);
-  events.push({ id: 'def-equator', name: 'Экватор', date: addDays(enlist, equatorDay) });
-
-  const quarterDays = Math.round(totalDays / 4);
-  if (quarterDays > 0 && quarterDays < totalDays) {
-    events.push({
-      id: 'def-quarter-passed',
-      name: 'Прошла 1/4 службы',
-      date: addDays(enlist, quarterDays),
-    });
-    events.push({
-      id: 'def-quarter-left',
-      name: 'Прошло 3/4 службы',
-      date: addDays(demob, -quarterDays),
-    });
-  }
-
-  const thirdDays = Math.round(totalDays / 3);
-  if (thirdDays > 0 && thirdDays < totalDays) {
-    events.push({
-      id: 'def-third-passed',
-      name: 'Прошла 1/3 службы',
-      date: addDays(enlist, thirdDays),
-    });
-    events.push({
-      id: 'def-third-left',
-      name: 'Прошло 2/3 службы',
-      date: addDays(demob, -thirdDays),
-    });
-  }
-
-  events.push(
-    { id: 'def-traffic-3', name: 'Светофор красный', date: addDays(demob, -3) },
-    { id: 'def-traffic-2', name: 'Светофор жёлтый', date: addDays(demob, -2) },
-    { id: 'def-traffic-1', name: 'Светофор зелёный', date: addDays(demob, -1) },
-    { id: 'def-demobilization', name: 'Дембель', date: demob },
-  );
-
-  return events.filter((event) => event.date >= enlist && event.date <= demob);
-}
-
-function monthWord(count: number): string {
-  return inflectMonths(count);
-}
-
-function monthServiceName(count: number): string {
-  return `${count} ${monthWord(count)} службы`;
 }
 
 function nameKeys(name: string): string[] {

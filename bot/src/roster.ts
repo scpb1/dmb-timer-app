@@ -90,7 +90,7 @@ function enlistmentSeason(enlistment: Date): SeasonKey {
 }
 
 function waveSortKey(kind: WaveKind, year: number): number {
-  return year * 2 + (kind === 'autumn' ? 0 : 1);
+  return year * 2 + (kind === 'spring' ? 0 : 1);
 }
 
 function waveHeader(kind: WaveKind, year: number): string {

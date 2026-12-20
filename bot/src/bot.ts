@@ -7,10 +7,6 @@ import { emptySession, type BotContext } from './context';
 import {
   leaveGroupDigest,
   onChatMember,
-  onDigestHour,
-  onDigestMode,
-  onEventsHour,
-  onListsSettingsAction,
   onMyChatMember,
   registerGroupMember,
   replyGroupCalendar,
@@ -31,6 +27,7 @@ import {
   onEventBack,
   onEventCatalog,
   onEventDelete,
+  onEventPickCatalog,
   onHolidaysCommand,
   showPrivateNearest,
 } from './privateEvents';
@@ -119,7 +116,7 @@ export function createBot(): Bot<BotContext> {
   bot.command('list_all_members', showGroupAllRoster);
   bot.command('list_events', showGroupHolidays);
   bot.command('lists_settings', async (ctx) => {
-    await showListsSettings(ctx, String(ctx.match ?? ''));
+    await showListsSettings(ctx);
   });
   bot.command('next_event', async (ctx) => {
     if (ctx.chat?.type === 'private') {
@@ -141,18 +138,6 @@ export function createBot(): Bot<BotContext> {
   });
   bot.command('out_dmb', leaveGroupDigest);
 
-  bot.callbackQuery(/^digest:/, async (ctx) => {
-    await onDigestMode(ctx, ctx.callbackQuery.data.slice('digest:'.length));
-  });
-  bot.callbackQuery(/^digest_hour:/, async (ctx) => {
-    await onDigestHour(ctx, ctx.callbackQuery.data.slice('digest_hour:'.length));
-  });
-  bot.callbackQuery(/^lists_settings:/, async (ctx) => {
-    await onListsSettingsAction(ctx, ctx.callbackQuery.data.slice('lists_settings:'.length));
-  });
-  bot.callbackQuery(/^events_hour:/, async (ctx) => {
-    await onEventsHour(ctx, ctx.callbackQuery.data.slice('events_hour:'.length));
-  });
 
   bot.command('prazdniki', onHolidaysCommand);
   bot.command('author', onAuthor);
@@ -175,6 +160,9 @@ export function createBot(): Bot<BotContext> {
   bot.callbackQuery('event:add_all', onEventAddAll);
   bot.callbackQuery('event:delete', onEventDelete);
   bot.callbackQuery('event:back', onEventBack);
+  bot.callbackQuery(/^event:pick:/, async (ctx) => {
+    await onEventPickCatalog(ctx, ctx.callbackQuery.data.slice('event:pick:'.length));
+  });
 
   bot.on('message:text', handleText);
 

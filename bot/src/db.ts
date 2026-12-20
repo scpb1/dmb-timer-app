@@ -39,7 +39,18 @@ CREATE TABLE IF NOT EXISTS chats (
   mode text NOT NULL,
   custom_days integer NOT NULL,
   digest_hour integer NOT NULL,
+  digest_minute integer NOT NULL DEFAULT 0,
+  digest_schedule_kind text NOT NULL DEFAULT 'interval',
+  digest_interval_days integer NOT NULL DEFAULT 1,
+  digest_weekday integer NOT NULL DEFAULT 1,
+  digest_month_day integer NOT NULL DEFAULT 1,
   events_hour integer NOT NULL,
+  events_minute integer NOT NULL DEFAULT 0,
+  events_schedule_kind text NOT NULL DEFAULT 'interval',
+  events_interval_days integer NOT NULL DEFAULT 1,
+  events_weekday integer NOT NULL DEFAULT 1,
+  events_month_day integer NOT NULL DEFAULT 1,
+  digest_days_mode text NOT NULL DEFAULT 'calendar',
   last_digest_on text,
   last_holiday_on text,
   last_milestone_on text,
@@ -54,6 +65,17 @@ CREATE TABLE IF NOT EXISTS chats (
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS bot_present boolean NOT NULL DEFAULT true;
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS added_at timestamptz;
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS removed_at timestamptz;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_days_mode text NOT NULL DEFAULT 'calendar';
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_minute integer NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_schedule_kind text NOT NULL DEFAULT 'interval';
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_interval_days integer NOT NULL DEFAULT 1;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_weekday integer NOT NULL DEFAULT 1;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS digest_month_day integer NOT NULL DEFAULT 1;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS events_minute integer NOT NULL DEFAULT 0;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS events_schedule_kind text NOT NULL DEFAULT 'interval';
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS events_interval_days integer NOT NULL DEFAULT 1;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS events_weekday integer NOT NULL DEFAULT 1;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS events_month_day integer NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS chat_members (
   chat_id bigint NOT NULL REFERENCES chats(chat_id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -170,6 +192,42 @@ async function createDatabase(connectionString: string): Promise<void> {
   }
 }
 
+const CHAT_SCHEDULE_MIGRATED = 'chat_schedule_migrated_v1';
+
+async function migrateChatSchedules(client: DbClient): Promise<void> {
+  const flag = await client.query<{ value: string }>('SELECT value FROM app_meta WHERE key = $1', [
+    CHAT_SCHEDULE_MIGRATED,
+  ]);
+  if (flag.rows[0]) {
+    return;
+  }
+  await client.query(`
+    UPDATE chats SET
+      digest_schedule_kind = CASE WHEN mode = 'never' THEN 'never' ELSE 'interval' END,
+      digest_interval_days = CASE
+        WHEN mode = 'never' THEN 1
+        WHEN mode = 'daily' THEN 1
+        WHEN mode = 'weekly' THEN 7
+        WHEN mode = 'monthly' THEN 30
+        WHEN mode = 'custom' THEN custom_days
+        ELSE 1
+      END,
+      events_schedule_kind = CASE WHEN mode = 'never' THEN 'never' ELSE 'interval' END,
+      events_interval_days = CASE
+        WHEN mode = 'never' THEN 1
+        WHEN mode = 'daily' THEN 1
+        WHEN mode = 'weekly' THEN 7
+        WHEN mode = 'monthly' THEN 30
+        WHEN mode = 'custom' THEN custom_days
+        ELSE 1
+      END
+  `);
+  await client.query('INSERT INTO app_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', [
+    CHAT_SCHEDULE_MIGRATED,
+    new Date().toISOString(),
+  ]);
+}
+
 async function connectable(connectionString: string): Promise<void> {
   const client = new Client({ connectionString });
   await client.connect();
@@ -190,6 +248,7 @@ async function ensureDatabaseOnce(): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(SCHEMA_SQL);
+    await migrateChatSchedules(client);
     await applyTimeZones(client);
     warnIfRemoteWithoutSsl(config.databaseUrl);
   } finally {

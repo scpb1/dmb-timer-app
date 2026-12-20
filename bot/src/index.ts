@@ -39,7 +39,7 @@ async function main(): Promise<void> {
       { command: 'list_members', description: 'Участники сводки по призывам' },
       { command: 'list_all_members', description: 'Все участники сводки по призывам' },
       { command: 'list_events', description: 'События на сегодня' },
-      { command: 'lists_settings', description: 'Настройки автосводки и событий' },
+      { command: 'lists_settings', description: 'Настройки таймера беседы' },
       { command: 'next_event', description: 'Ближайшее событие' },
       { command: 'list_next_events', description: 'Ближайшие события всех' },
       { command: 'month_events', description: 'Мои события на месяц' },

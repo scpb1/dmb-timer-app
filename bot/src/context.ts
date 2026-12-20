@@ -21,6 +21,7 @@ export interface SessionData {
   step: Step;
   feedbackKind?: FeedbackKind;
   pendingEventName?: string;
+  pendingCatalogId?: string;
   pendingEnlistment?: string;
   deleteMessageIds?: number[];
   /** После «Проверить подписку»: даты, пояс, затем имена */
@@ -42,6 +43,7 @@ export function resetStep(ctx: BotContext): void {
   ctx.session.step = 'none';
   ctx.session.feedbackKind = undefined;
   ctx.session.pendingEventName = undefined;
+  ctx.session.pendingCatalogId = undefined;
   ctx.session.pendingEnlistment = undefined;
   ctx.session.deleteMessageIds = undefined;
   ctx.session.subOnboarding = undefined;

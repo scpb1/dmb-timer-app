@@ -7,14 +7,19 @@ import { channelUrl, subscriptionRequired } from './config';
 import {
   EVENT_NAME_MAX_LENGTH,
   buildDisplayEvents,
+  availableCatalogEvents,
   catalogMessages,
   eventsInCalendarMonth,
   eventsOnDate,
   findNextUpcomingEvent,
   formatEventLine,
+  formatSameDayEventLine,
+  groupDisplayEventsByDay,
+  joinEventNames,
   type DisplayEvent,
 } from './events';
 import { TELEGRAM_MESSAGE_LIMIT } from './limits';
+import { autoScheduleEnabled, formatClock, scheduleSummaryLine } from './chatSchedule';
 import { coupleHtml, escapeHtml, personHtml, userLinkHtml } from './mention';
 import {
   calculateServiceProgress,
@@ -27,7 +32,7 @@ import {
   serviceTimeBreakdowns,
   type TimeBreakdown,
 } from './progress';
-import type { AudienceSnapshot, DigestMode, FeedbackKind, UserRecord } from './store';
+import type { AudienceSnapshot, ChatRecord, DigestDaysMode, DigestMode, FeedbackKind, UserRecord } from './store';
 import {
   DIGEST_HOUR,
   TOMORROW_EVENING_HOUR,
@@ -52,6 +57,8 @@ export const BTN = {
   addAllEvents: 'Добавить все праздники',
   otherEvents: 'Посмотреть другие события',
   deleteEvent: 'Удалить праздник',
+  addOath: 'Присяга',
+  addGraduation: 'Выпускной',
   addNames: 'Новые имена',
   changeDates: 'Новые даты',
   changeTimezone: 'Часовой пояс',
@@ -308,8 +315,8 @@ export function eventsMessages(user: UserRecord, now = new Date()): string[] {
   } else if (events.length === 0) {
     lines.push('', escapeHtml('На оставшийся срок событий нет.'));
   } else {
-    for (const event of events) {
-      lines.push('', formatEventLine(event, today));
+    for (const group of groupDisplayEventsByDay(events)) {
+      lines.push('', formatSameDayEventLine(group, today));
     }
   }
   return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
@@ -333,8 +340,10 @@ function packLines(lines: string[], limit: number): string[] {
   return parts;
 }
 
-export function knownEventsMessages(): string[] {
-  return catalogMessages().parts;
+export function knownEventsMessages(user: UserRecord, botUsername?: string): string[] {
+  const enlistment = user.enlistmentDate ? fromIsoDay(user.enlistmentDate) : null;
+  const demobilization = user.demobilizationDate ? fromIsoDay(user.demobilizationDate) : null;
+  return catalogMessages(availableCatalogEvents(user.events, enlistment, demobilization), botUsername).parts;
 }
 
 export function askCustomEvent(): string {
@@ -807,21 +816,21 @@ function calendarMonthEventsForUser(user: UserRecord, monthAnchor: Date, today: 
   return eventsInCalendarMonth(user.events, enlistment, demobilization, monthAnchor, today);
 }
 
-function formatCalendarMonthEventLine(event: DisplayEvent, today: Date): string {
-  const when = escapeHtml(format(event.date, 'd MMMM', { locale: ru }));
-  const title = escapeHtml(event.name.trim() || event.name);
-  const past = startOfDay(event.date).getTime() < startOfDay(today).getTime();
+function formatCalendarMonthEventLine(group: { date: Date; names: string[] }, today: Date): string {
+  const when = escapeHtml(format(group.date, 'd MMMM', { locale: ru }));
+  const title = escapeHtml(joinEventNames(group.names.map((name) => name.trim() || name)));
+  const past = startOfDay(group.date).getTime() < startOfDay(today).getTime();
   const check = past ? ' ✅' : '';
   return `${when} – ${title}${check}`;
 }
 
 function calendarGroupBlockForUser(user: UserRecord, monthAnchor: Date, today: Date): string[] {
-  const events = calendarMonthEventsForUser(user, monthAnchor, today);
+  const events = groupDisplayEventsByDay(calendarMonthEventsForUser(user, monthAnchor, today));
   if (events.length === 0) {
     return [];
   }
   const head = `${coupleHtml(user)}:`;
-  const body = events.map((event) => `  ${formatCalendarMonthEventLine(event, today)}`);
+  const body = events.map((group) => `  ${formatCalendarMonthEventLine(group, today)}`);
   return [head, ...body, ''];
 }
 
@@ -836,12 +845,12 @@ export function calendarMonthForPersonMessage(
   if (!user.enlistmentDate || !user.demobilizationDate) {
     return packLines([header, '', 'Сначала поставь даты службы в личке'], TELEGRAM_MESSAGE_LIMIT);
   }
-  const events = calendarMonthEventsForUser(user, monthAnchor, today);
+  const events = groupDisplayEventsByDay(calendarMonthEventsForUser(user, monthAnchor, today));
   const lines = [header, ''];
   if (events.length === 0) {
     lines.push(`В ${monthTitle.toLocaleLowerCase('ru')} событий нет`);
   } else {
-    lines.push(...events.map((event) => formatCalendarMonthEventLine(event, today)));
+    lines.push(...events.map((group) => formatCalendarMonthEventLine(group, today)));
   }
   return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
@@ -887,7 +896,7 @@ export function buildTomorrowPreviewLines(users: UserRecord[], today: Date): str
       continue;
     }
     const who = coupleHtml(user);
-    const list = names.map((name) => escapeHtml(name)).join(', ');
+    const list = escapeHtml(joinEventNames(names));
     messages.push(`🌙 Завтра у ${who}: <b>${list}</b>`);
   }
   return messages;
@@ -910,7 +919,7 @@ export function groupHello(): string {
     '',
     `✍🏻 Сводку ддд присылаю в настраиваемый час (по умолчанию ${digestTime}). События и поздравления с призывом и дембелем – не раньше часа событий, по умолчанию тоже ${digestTime}. О вехах на завтра напомню вечером около ${tomorrowTime}. Часы беседы считаются по Москве.`,
     '',
-    `Админы: ${codeText('Частота')} и ${codeText('Время')}, или /lists_settings – настройки автосводки и событий`,
+    `Админы: ${codeText('Настройки ⚙️')} или /lists_settings – настройки таймера беседы`,
     '',
     `В сводку: личка с датами, затем ${codeText('Новый таймер')} или /newdmb. Выйти: ${codeText('убрать меня')} или /out_dmb`,
     '',
@@ -987,67 +996,54 @@ export function groupEnlistmentCelebration(user: UserRecord): string {
   ].join('\n');
 }
 
-export function listsSettingsText(
-  mode: DigestMode,
-  phrase: string,
-  digestHour: number,
-  eventsHour: number,
-): string {
-  const scheduleLine =
-    mode === 'never'
-      ? 'Авторассылки в чат не присылаю – сводку, события, вехи, «завтра»'
-      : `Сводку дембелей присылаю ${phrase}, не раньше ${digestHourHint(digestHour)}`;
-  const eventsLine =
-    mode === 'never'
-      ? 'События за сегодня, вехи и напоминания не шлю автоматически'
-      : `События за сегодня и поздравления с призывом и дембелем шлю не раньше ${digestHourHint(eventsHour)}`;
+export function digestDaysModeSaved(mode: DigestDaysMode): string {
+  return mode === 'timer' ? 'Режим ддд: по таймеру' : 'Режим ддд: по календарю';
+}
+
+export function settingsChangeSaved(line: string): string {
+  return line;
+}
+
+export function timerSettingsMessage(chat: ChatRecord): string {
+  const digestOn = autoScheduleEnabled(chat.digestSchedule);
+  const eventsOn = autoScheduleEnabled(chat.eventsSchedule);
+  const dddLabel = chat.digestDaysMode === 'timer' ? 'по таймеру ⏳' : 'по календарю 📆';
+  const digestWhen = digestOn ? scheduleSummaryLine(chat.digestSchedule) : 'выключена';
+  const eventsWhen = eventsOn ? scheduleSummaryLine(chat.eventsSchedule) : 'выключены';
+  const digestClock = formatClock(chat.digestHour, chat.digestMinute);
+  const eventsClock = formatClock(chat.eventsHour, chat.eventsMinute);
+
   return [
-    scheduleLine,
-    eventsLine,
-    `Напоминание «завтра» – около ${digestTimeMsk(TOMORROW_EVENING_HOUR)}`,
-    'Сводка, события и календарь беседы считаются по Москве. Личный срок – по поясу человека.',
-    '«Раз в месяц» – это 30 суток от прошлой сводки. Если бот проспал день, следующее окно сдвигается.',
+    'Настройки ⚙️',
+    '<b>Настройки таймера</b>',
     '',
-    `Как часто сводка: ${codeText('Частота Никогда')}, ${codeText('Частота 10')} или /lists_settings никогда, /lists_settings 10`,
-    `Час сводки: ${codeText('Время 10')}, /lists_settings dmb 10`,
-    `Час событий: /lists_settings events 9. Голое «Время» открывает оба часа`,
-    'Кнопки ниже – интервал, часы',
-  ].join('\n');
-}
-
-export function digestSaved(mode: DigestMode, phrase: string, digestHour: number): string {
-  if (mode === 'never') {
-    return 'Хорошо. Авторассылки в чат не присылаю. Сводка – Сводка или /list_dmb, события – События или /list_events';
-  }
-  return `Хорошо. Сводка дембелей будет ${phrase}, не раньше ${digestTimeMsk(digestHour)}`;
-}
-
-export function listDmbHourSettingsText(digestHour: number): string {
-  return [
-    `Сводку дембелей присылаю не раньше ${digestHourHint(digestHour)}`,
+    `Автосводка: ${digestOn ? 'да ✅' : 'нет ❌'} (${digestWhen}, с ${digestClock} МСК)`,
+    `Автопоздравления: ${eventsOn ? 'да ✅' : 'нет ❌'} (${eventsWhen}, с ${eventsClock} МСК)`,
+    `Режим отображения ддд: ${dddLabel}`,
     '',
-    `Напиши час от 0 до 23: ${codeText('Время 10')} или /lists_settings dmb 10`,
-  ].join('\n');
-}
-
-export function listEventsHourSettingsText(eventsHour: number): string {
-  return [
-    `События за сегодня и поздравления с призывом и дембелем шлю не раньше ${digestHourHint(eventsHour)}`,
+    '<i><b>КАК НАСТРОИТЬ АВТОСВОДКУ/АВТОПОЗДРАВЛЕНИЯ</b></i>',
     '',
-    'Напиши час от 0 до 23: /lists_settings events 9',
+    `${codeText('Частота сводки 10')} – каждые 10 дней`,
+    `${codeText('Частота поздравлений 10')} – каждые 10 дней`,
+    `${codeText('Частота сводки понедельник')} – каждый понедельник (и другие дни недели)`,
+    `${codeText('Частота поздравлений 8 число')} – каждое 8-е число месяца`,
+    `${codeText('Частота сводки никогда')} / ${codeText('Частота поздравлений никогда')}`,
+    '',
+    '❗️ <b>Важно</b> – если выбрано 29–31 число месяца, а в месяце меньше дней, сводка или поздравления придут в последний день месяца',
+    '',
+    `${codeText('Время сводки 10:00')} – время автосводки (любое время)`,
+    `${codeText('Время поздравлений 10:00')} – время автопоздравлений`,
+    '',
+    '‼️ <b>Более важно</b> – частота и время сводки и поздравлений настраиваются отдельно',
+    '',
+    '<i><b>КАК НАСТРОИТЬ РЕЖИМ ОТОБРАЖЕНИЯ ДДД</b></i>',
+    '',
+    `${codeText('Режим ддд по календарю')} или ${codeText('Режим ддд по таймеру')}`,
+    '',
+    '❗️ <b>Чем они отличаются</b> – по календарю считается текущий день, по таймеру – только полные прошедшие сутки',
+    '• по календарю – накануне дембеля в сводке будет 1 ддд',
+    '• по таймеру – накануне дембеля в сводке будет 0 ддд 🫶🏻',
   ].join('\n');
-}
-
-export function listDmbHourSaved(hour: number): string {
-  return `Хорошо. Сводку дембелей буду слать не раньше ${digestTimeMsk(hour)}`;
-}
-
-export function listEventsHourSaved(hour: number): string {
-  return `Хорошо. События за сегодня буду слать не раньше ${digestTimeMsk(hour)}`;
-}
-
-export function listHourCustomHint(): string {
-  return 'Напиши час от 0 до 23. Например /lists_settings dmb 10 или /lists_settings events 9';
 }
 
 export function groupLeftDigest(user: UserRecord): string {
@@ -1060,10 +1056,6 @@ export function groupNotInDigest(): string {
 
 export function groupNoNearestEvent(): string {
   return 'На срок службы ближайших событий не осталось';
-}
-
-export function digestCustomHint(): string {
-  return 'Напиши число дней. Например «Частота 10» или /lists_settings 10, раз в 10 дней. Можно от 0 до 365.';
 }
 
 export function digestAdminsOnly(): string {

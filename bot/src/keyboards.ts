@@ -41,43 +41,6 @@ export function feedbackKindKeyboard(): InlineKeyboard {
     .text('💡 Идея', 'fb:idea');
 }
 
-export function digestModeKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text('Каждый день', 'digest:daily')
-    .text('Раз в неделю', 'digest:weekly')
-    .row()
-    .text('Раз в месяц', 'digest:monthly')
-    .text('Никогда', 'digest:never')
-    .row()
-    .text('Свой промежуток', 'digest:custom');
-}
-
-type ListHourKind = 'digest_hour' | 'events_hour';
-
-const LIST_HOUR_PRESETS = [9, 10, 12, 13, 18, 20] as const;
-
-export function listHourKeyboard(kind: ListHourKind, selected?: number): InlineKeyboard {
-  const keyboard = new InlineKeyboard();
-  for (let index = 0; index < LIST_HOUR_PRESETS.length; index += 1) {
-    const hour = LIST_HOUR_PRESETS[index];
-    const label = hour === selected ? `${String(hour).padStart(2, '0')}:00 ✓` : `${String(hour).padStart(2, '0')}:00`;
-    if (index > 0 && index % 3 === 0) {
-      keyboard.row();
-    }
-    keyboard.text(label, `${kind}:${hour}`);
-  }
-  return keyboard;
-}
-
-export function listsSettingsKeyboard(): InlineKeyboard {
-  const keyboard = digestModeKeyboard();
-  keyboard
-    .row()
-    .text('Час сводки дембелей', 'lists_settings:dmb_hour')
-    .text('Час событий', 'lists_settings:events_hour');
-  return keyboard;
-}
-
 export function eventsKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text(BTN.addEvent, 'event:add')
@@ -91,8 +54,20 @@ export function eventBackKeyboard(): InlineKeyboard {
   return new InlineKeyboard().text(BTN.back, 'event:back');
 }
 
-export function eventCatalogKeyboard(): InlineKeyboard {
-  return new InlineKeyboard().text(BTN.addAllEvents, 'event:add_all').row().text(BTN.back, 'event:back');
+export function eventCatalogKeyboard(
+  options: { showOath?: boolean; showGraduation?: boolean } = {},
+): InlineKeyboard {
+  const keyboard = new InlineKeyboard().text(BTN.addAllEvents, 'event:add_all');
+  if (options.showOath || options.showGraduation) {
+    keyboard.row();
+    if (options.showOath) {
+      keyboard.text(BTN.addOath, 'event:pick:k07');
+    }
+    if (options.showGraduation) {
+      keyboard.text(BTN.addGraduation, 'event:pick:k88');
+    }
+  }
+  return keyboard.row().text(BTN.back, 'event:back');
 }
 
 export function unknownEventKeyboard(): InlineKeyboard {

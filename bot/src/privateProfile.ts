@@ -23,6 +23,8 @@ import {
   timezoneKeyboard,
 } from './keyboards';
 import { forgetDeleteList } from './messaging';
+import { catalogIdFromStartPayload } from './events';
+import { addKnownEventById } from './privateEvents';
 import { fromIsoDay, parseFullDate, serviceSpanAllowed, toIsoDay } from './progress';
 import { hasServiceDates } from './serviceUser';
 import { clearUserData, isFeedbackKind, saveUser, type UserRecord } from './store';
@@ -292,6 +294,29 @@ export async function replyTimezoneReminder(ctx: BotContext, user: UserRecord): 
 export async function onStart(ctx: BotContext): Promise<void> {
   if (!isPrivateChat(ctx.chat)) {
     await ctx.reply(copy.groupHello(), { parse_mode: 'HTML' });
+    return;
+  }
+
+  const payload = typeof ctx.match === 'string' ? ctx.match : '';
+  const catalogId = catalogIdFromStartPayload(payload);
+  if (catalogId) {
+    await touchUser(ctx);
+    await forgetDeleteList(ctx);
+    const subscribed = ctx.from ? await isSubscribed(ctx, ctx.from.id) : 'no';
+    if (subscribed === 'error' || subscribed === 'later') {
+      await ctx.reply(copy.subscriptionCheckLater(await girlName(ctx)));
+      return;
+    }
+    if (subscribed === 'no') {
+      await sendGreeting(ctx);
+      return;
+    }
+    const user = await currentUser(ctx);
+    if (!user) {
+      return;
+    }
+    resetStep(ctx);
+    await addKnownEventById(ctx, user, catalogId);
     return;
   }
 

@@ -1,9 +1,7 @@
 import { botIsMember } from './audience';
 import {
-  beginGroupAdminCallback,
   chatTitle,
   currentUser,
-  isGroupAdmin,
   isGroupChat,
   isPrivateChat,
   isSubscribed,
@@ -12,7 +10,6 @@ import {
 import type { BotContext } from './context';
 import { resetStep } from './context';
 import { presentChatUsers, deliverChatDigest, deliverChatHolidays } from './digest';
-import { listHourKeyboard, listsSettingsKeyboard } from './keyboards';
 import type { TimerAsk } from './mention';
 import { forgetDeleteList, replyHere } from './messaging';
 import { replyTerm } from './privateProfile';
@@ -20,16 +17,11 @@ import { buildActiveRosterMessages, buildAllRosterMessages } from './roster';
 import { hasServiceDates } from './serviceUser';
 import {
   addChatMember,
-  ensureChat,
   ensureChatPresence,
   findUserByUsername,
   getChat,
   getUser,
-  isDigestMode,
   removeChatMembers,
-  setChatDigest,
-  setChatDigestHour,
-  setChatEventsHour,
   upsertUser,
   type ChatRecord,
   type UserRecord,
@@ -155,128 +147,6 @@ export async function registerGroupMember(ctx: BotContext): Promise<void> {
     return;
   }
   await replyHere(ctx, copy.groupJoinedDigest(connected.user));
-}
-
-async function replyDigestSaved(ctx: BotContext, chat: ChatRecord): Promise<void> {
-  await ctx.reply(
-    copy.digestSaved(chat.mode, copy.digestIntervalPhrase(chat.mode, chat.customDays), chat.digestHour),
-  );
-}
-
-interface HourCommand {
-  withHour: RegExp;
-  bare: RegExp;
-  keyboard: 'digest_hour' | 'events_hour';
-  readHour: (chat: ChatRecord) => number;
-  saveHour: (chatId: number, title: string, hour: number) => Promise<ChatRecord>;
-  saved: (hour: number) => string;
-  settings: (hour: number) => string;
-}
-
-const DMB_HOUR: HourCommand = {
-  withHour: /^(?:dmb|list_dmb)\s+(\d{1,2})$/i,
-  bare: /^(?:dmb|list_dmb)$/i,
-  keyboard: 'digest_hour',
-  readHour: (chat) => chat.digestHour,
-  saveHour: setChatDigestHour,
-  saved: copy.listDmbHourSaved,
-  settings: copy.listDmbHourSettingsText,
-};
-
-const EVENTS_HOUR: HourCommand = {
-  withHour: /^(?:events|list_events)\s+(\d{1,2})$/i,
-  bare: /^(?:events|list_events)$/i,
-  keyboard: 'events_hour',
-  readHour: (chat) => chat.eventsHour,
-  saveHour: setChatEventsHour,
-  saved: copy.listEventsHourSaved,
-  settings: copy.listEventsHourSettingsText,
-};
-
-async function tryHourCommand(
-  ctx: BotContext,
-  chatId: number,
-  title: string,
-  trimmed: string,
-  spec: HourCommand,
-): Promise<boolean> {
-  const matched = spec.withHour.exec(trimmed);
-  if (matched) {
-    const hour = Number(matched[1]);
-    if (hour > 23) {
-      await ctx.reply(copy.listHourCustomHint());
-      return true;
-    }
-    const chat = await spec.saveHour(chatId, title, hour);
-    await ctx.reply(spec.saved(spec.readHour(chat)));
-    return true;
-  }
-  if (!spec.bare.test(trimmed)) {
-    return false;
-  }
-  const chat = await ensureChat(chatId, title);
-  await ctx.reply(spec.settings(spec.readHour(chat)), {
-    parse_mode: 'HTML',
-    reply_markup: listHourKeyboard(spec.keyboard, spec.readHour(chat)),
-  });
-  return true;
-}
-
-export async function showListsSettings(ctx: BotContext, raw = ''): Promise<void> {
-  if (await stopIfPrivate(ctx)) {
-    return;
-  }
-  if (!isGroupChat(ctx.chat)) {
-    return;
-  }
-  if (!(await isGroupAdmin(ctx))) {
-    await ctx.reply(copy.digestAdminsOnly(), { parse_mode: 'HTML' });
-    return;
-  }
-
-  const title = chatTitle(ctx);
-  const chatId = ctx.chat.id;
-  const trimmed = raw.trim();
-  const lower = trimmed.toLocaleLowerCase('ru');
-
-  if (await tryHourCommand(ctx, chatId, title, trimmed, DMB_HOUR)) {
-    return;
-  }
-  if (await tryHourCommand(ctx, chatId, title, trimmed, EVENTS_HOUR)) {
-    return;
-  }
-
-  if (lower === 'никогда') {
-    await replyDigestSaved(ctx, await setChatDigest(chatId, title, 'never'));
-    return;
-  }
-  if (/^\d+$/.test(trimmed)) {
-    const days = Number(trimmed);
-    if (days > 365) {
-      await ctx.reply(copy.digestCustomHint());
-      return;
-    }
-    if (days === 0) {
-      await replyDigestSaved(ctx, await setChatDigest(chatId, title, 'never'));
-      return;
-    }
-    await replyDigestSaved(ctx, await setChatDigest(chatId, title, 'custom', days));
-    return;
-  }
-
-  const chat = await ensureChat(chatId, title);
-  await ctx.reply(
-    copy.listsSettingsText(
-      chat.mode,
-      copy.digestIntervalPhrase(chat.mode, chat.customDays),
-      chat.digestHour,
-      chat.eventsHour,
-    ),
-    {
-      parse_mode: 'HTML',
-      reply_markup: listsSettingsKeyboard(),
-    },
-  );
 }
 
 export async function showGroupNearestAll(ctx: BotContext): Promise<void> {
@@ -444,84 +314,6 @@ export async function showTerm(ctx: BotContext): Promise<void> {
   await replyTerm(ctx, await currentUser(ctx));
 }
 
-function hourFromCallback(raw: string): number | undefined {
-  const hour = Number(raw);
-  if (!Number.isFinite(hour) || hour < 0 || hour > 23) {
-    return undefined;
-  }
-  return hour;
-}
-
-export async function onDigestMode(ctx: BotContext, mode: string): Promise<void> {
-  const gate = await beginGroupAdminCallback(ctx);
-  if (!gate) {
-    return;
-  }
-  if (!isDigestMode(mode)) {
-    await ctx.answerCallbackQuery();
-    return;
-  }
-  await ctx.answerCallbackQuery();
-  if (mode === 'custom') {
-    await ctx.reply(copy.digestCustomHint());
-    return;
-  }
-  const chat = await setChatDigest(gate.chatId, gate.title, mode);
-  await replyDigestSaved(ctx, chat);
-}
-
-export async function onDigestHour(ctx: BotContext, raw: string): Promise<void> {
-  const gate = await beginGroupAdminCallback(ctx);
-  if (!gate) {
-    return;
-  }
-  const hour = hourFromCallback(raw);
-  if (hour === undefined) {
-    await ctx.answerCallbackQuery();
-    return;
-  }
-  await ctx.answerCallbackQuery();
-  const chat = await setChatDigestHour(gate.chatId, gate.title, hour);
-  await ctx.reply(copy.listDmbHourSaved(chat.digestHour));
-}
-
-export async function onListsSettingsAction(ctx: BotContext, action: string): Promise<void> {
-  const gate = await beginGroupAdminCallback(ctx);
-  if (!gate) {
-    return;
-  }
-  await ctx.answerCallbackQuery();
-  const chat = await ensureChat(gate.chatId, gate.title);
-  if (action === 'dmb_hour') {
-    await ctx.reply(copy.listDmbHourSettingsText(chat.digestHour), {
-      parse_mode: 'HTML',
-      reply_markup: listHourKeyboard('digest_hour', chat.digestHour),
-    });
-    return;
-  }
-  if (action === 'events_hour') {
-    await ctx.reply(copy.listEventsHourSettingsText(chat.eventsHour), {
-      parse_mode: 'HTML',
-      reply_markup: listHourKeyboard('events_hour', chat.eventsHour),
-    });
-  }
-}
-
-export async function onEventsHour(ctx: BotContext, raw: string): Promise<void> {
-  const gate = await beginGroupAdminCallback(ctx);
-  if (!gate) {
-    return;
-  }
-  const hour = hourFromCallback(raw);
-  if (hour === undefined) {
-    await ctx.answerCallbackQuery();
-    return;
-  }
-  await ctx.answerCallbackQuery();
-  const chat = await setChatEventsHour(gate.chatId, gate.title, hour);
-  await ctx.reply(copy.listEventsHourSaved(chat.eventsHour));
-}
-
 export async function onMyChatMember(ctx: BotContext): Promise<void> {
   const membership = ctx.myChatMember;
   if (!membership || !isGroupChat(ctx.chat)) {
@@ -549,3 +341,5 @@ export async function onChatMember(ctx: BotContext): Promise<void> {
   }
   await removeChatMembers(ctx.chat.id, [member.user.id]);
 }
+
+export { handleTimerSettingsText, isTimerSettingsShowPhrase, showListsSettings } from './timerSettings';

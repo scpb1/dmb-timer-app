@@ -91,8 +91,6 @@ export function defaultMonthAnchor(today: Date): Date {
   return startOfMonth(today);
 }
 export const LEAVE_DIGEST_WORDS = ['убрать меня', 'выйти из сводки'] as const;
-export const HOUR_WORD = 'время';
-
 export function isExactWord(text: string, word: string): boolean {
   return text.trim().toLocaleLowerCase('ru') === word.toLocaleLowerCase('ru');
 }
@@ -255,50 +253,4 @@ const NEW_TIMER_WORD = 'новый таймер';
 
 export function isNewTimerWord(text: string): boolean {
   return isExactWord(text, NEW_TIMER_WORD);
-}
-
-const FREQUENCY_WORD = 'частота';
-
-function commandTail(text: string, word: string): string | undefined {
-  const leading = text.match(/^\s*/u)?.[0].length ?? 0;
-  const slice = text.slice(leading, leading + word.length);
-  if (slice.toLocaleLowerCase('ru') !== word.toLocaleLowerCase('ru')) {
-    return undefined;
-  }
-  return text.slice(leading + slice.length).trim();
-}
-
-export function parseFrequencyAsk(text: string): { days?: number; never?: boolean } | null {
-  const tail = commandTail(text, FREQUENCY_WORD);
-  if (tail === undefined) {
-    return null;
-  }
-  if (tail === '') {
-    return {};
-  }
-  if (tail.toLocaleLowerCase('ru') === 'никогда') {
-    return { never: true };
-  }
-  if (!/^\d+$/.test(tail)) {
-    return null;
-  }
-  return { days: Number(tail) };
-}
-
-export function parseDigestHourAsk(text: string): { hour?: number } | null {
-  const tail = commandTail(text, HOUR_WORD);
-  if (tail === undefined) {
-    return null;
-  }
-  if (tail === '') {
-    return {};
-  }
-  if (!/^\d{1,2}$/.test(tail)) {
-    return null;
-  }
-  const hour = Number(tail);
-  if (hour < 0 || hour > 23) {
-    return null;
-  }
-  return { hour };
 }

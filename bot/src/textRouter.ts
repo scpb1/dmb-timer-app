@@ -15,6 +15,8 @@ import {
   showGroupHolidays,
   showGroupNearestAll,
   showGroupSummary,
+  handleTimerSettingsText,
+  isTimerSettingsShowPhrase,
   showListsSettings,
   showTerm,
 } from './groupActions';
@@ -35,8 +37,6 @@ import {
   isSummaryWord,
   parseCalendarChatAsk,
   parseCalendarPersonAsk,
-  parseDigestHourAsk,
-  parseFrequencyAsk,
   parseNearestEventAsk,
   parseTimerAsk,
   type TimerAsk,
@@ -97,16 +97,6 @@ function calendarAsk(
     return { ask: fromReply, monthAnchor: defaultMonthAnchor(today), explicitMonth: false };
   }
   return parseCalendarPersonAsk(raw, entities, today);
-}
-
-function frequencyRaw(ask: { days?: number; never?: boolean }): string {
-  if (ask.never) {
-    return 'никогда';
-  }
-  if (ask.days != null) {
-    return String(ask.days);
-  }
-  return '';
 }
 
 async function handlePrivateText(ctx: TextContext, text: string): Promise<void> {
@@ -253,10 +243,11 @@ export async function handleText(ctx: TextContext): Promise<void> {
     return;
   }
 
-  const hourAsk = parseDigestHourAsk(ctx.message.text);
-  if (hourAsk) {
-    const raw = hourAsk.hour != null ? `dmb ${hourAsk.hour}` : '';
-    await showListsSettings(ctx, raw);
+  if (isTimerSettingsShowPhrase(text)) {
+    await showListsSettings(ctx);
+    return;
+  }
+  if (await handleTimerSettingsText(ctx, ctx.message.text)) {
     return;
   }
 
@@ -278,12 +269,6 @@ export async function handleText(ctx: TextContext): Promise<void> {
   }
   if (isAllRosterPhrase(text)) {
     await showGroupAllRoster(ctx);
-    return;
-  }
-
-  const frequencyAsk = parseFrequencyAsk(ctx.message.text);
-  if (frequencyAsk) {
-    await showListsSettings(ctx, frequencyRaw(frequencyAsk));
     return;
   }
 

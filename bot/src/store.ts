@@ -1,8 +1,18 @@
+import {
+  type AutoSchedule,
+  autoScheduleEnabled,
+  isAutoScheduleKind,
+  normalizeAutoSchedule,
+  normalizeClockMinute,
+  scheduleFromLegacyMode,
+} from './chatSchedule';
 import { config } from './config';
 import { query, withTransaction, type DbClient } from './db';
 import { emptyEvents, KNOWN_EVENTS, normalizeEvents, type EventsStorage } from './events';
 import { fromIsoDay } from './progress';
 import { DIGEST_HOUR, normalizeTimeZone } from './time';
+
+export type { AutoSchedule };
 
 export interface UserRecord {
   telegramId: number;
@@ -32,6 +42,13 @@ export interface PendingFeedback {
 
 export type DigestMode = 'daily' | 'weekly' | 'monthly' | 'custom' | 'never';
 
+/** Как считать «N ддд» в сводке дембелей */
+export type DigestDaysMode = 'calendar' | 'timer';
+
+export function isDigestDaysMode(value: string): value is DigestDaysMode {
+  return value === 'calendar' || value === 'timer';
+}
+
 export function isDigestMode(value: string): value is DigestMode {
   return value === 'daily' || value === 'weekly' || value === 'monthly' || value === 'custom' || value === 'never';
 }
@@ -52,7 +69,12 @@ export interface ChatRecord {
   mode: DigestMode;
   customDays: number;
   digestHour: number;
+  digestMinute: number;
+  digestSchedule: AutoSchedule;
   eventsHour: number;
+  eventsMinute: number;
+  eventsSchedule: AutoSchedule;
+  digestDaysMode: DigestDaysMode;
   memberIds: number[];
   lastDigestOn: string | null;
   lastHolidayOn: string | null;
@@ -87,7 +109,18 @@ interface ChatRow {
   mode: string;
   custom_days: number;
   digest_hour: number;
+  digest_minute: number;
+  digest_schedule_kind: string;
+  digest_interval_days: number;
+  digest_weekday: number;
+  digest_month_day: number;
   events_hour: number;
+  events_minute: number;
+  events_schedule_kind: string;
+  events_interval_days: number;
+  events_weekday: number;
+  events_month_day: number;
+  digest_days_mode: string;
   last_digest_on: string | null;
   last_holiday_on: string | null;
   last_milestone_on: string | null;
@@ -159,6 +192,28 @@ function normalizeMode(value: unknown): DigestMode {
   return typeof value === 'string' && isDigestMode(value) ? value : 'daily';
 }
 
+function normalizeDigestDaysMode(value: unknown): DigestDaysMode {
+  return typeof value === 'string' && isDigestDaysMode(value) ? value : 'calendar';
+}
+
+function readScheduleRow(
+  kind: string | undefined,
+  intervalDays: number | undefined,
+  weekday: number | undefined,
+  monthDay: number | undefined,
+  fallback: AutoSchedule,
+): AutoSchedule {
+  if (kind && isAutoScheduleKind(kind)) {
+    return normalizeAutoSchedule({
+      kind,
+      intervalDays: intervalDays ?? fallback.intervalDays,
+      weekday: weekday ?? fallback.weekday,
+      monthDay: monthDay ?? fallback.monthDay,
+    });
+  }
+  return fallback;
+}
+
 function normalizeCustomDays(value: unknown): number {
   const days = typeof value === 'number' ? Math.trunc(value) : 14;
   if (!Number.isFinite(days)) {
@@ -198,7 +253,12 @@ function normalizeChat(chat: ChatRecord): ChatRecord {
     mode: normalizeMode(chat.mode),
     customDays: Number.isFinite(customDays) ? customDays : 14,
     digestHour,
+    digestMinute: normalizeClockMinute(chat.digestMinute),
+    digestSchedule: normalizeAutoSchedule(chat.digestSchedule),
     eventsHour: normalizeDigestHour(chat.eventsHour ?? digestHour),
+    eventsMinute: normalizeClockMinute(chat.eventsMinute),
+    eventsSchedule: normalizeAutoSchedule(chat.eventsSchedule),
+    digestDaysMode: normalizeDigestDaysMode(chat.digestDaysMode),
     lastMilestoneOn: chat.lastMilestoneOn ?? null,
     lastTomorrowOn: chat.lastTomorrowOn ?? null,
   };
@@ -206,6 +266,21 @@ function normalizeChat(chat: ChatRecord): ChatRecord {
 
 function mapChat(row: ChatRow): ChatRecord {
   const digestHour = normalizeDigestHour(row.digest_hour);
+  const legacySchedule = scheduleFromLegacyMode(normalizeMode(row.mode), row.custom_days);
+  const digestSchedule = readScheduleRow(
+    row.digest_schedule_kind,
+    row.digest_interval_days,
+    row.digest_weekday,
+    row.digest_month_day,
+    legacySchedule,
+  );
+  const eventsSchedule = readScheduleRow(
+    row.events_schedule_kind,
+    row.events_interval_days,
+    row.events_weekday,
+    row.events_month_day,
+    legacySchedule,
+  );
   return normalizeChat({
     chatId: Number(row.chat_id),
     title: row.title ?? '',
@@ -215,7 +290,12 @@ function mapChat(row: ChatRow): ChatRecord {
     mode: normalizeMode(row.mode),
     customDays: row.custom_days,
     digestHour,
+    digestMinute: row.digest_minute,
+    digestSchedule,
     eventsHour: normalizeDigestHour(row.events_hour ?? digestHour),
+    eventsMinute: row.events_minute,
+    eventsSchedule,
+    digestDaysMode: normalizeDigestDaysMode(row.digest_days_mode),
     memberIds: memberIdsOf(row.member_ids),
     lastDigestOn: row.last_digest_on ?? null,
     lastHolidayOn: row.last_holiday_on ?? null,
@@ -248,7 +328,18 @@ const CHAT_SELECT = `
     c.mode,
     c.custom_days,
     c.digest_hour,
+    c.digest_minute,
+    c.digest_schedule_kind,
+    c.digest_interval_days,
+    c.digest_weekday,
+    c.digest_month_day,
     c.events_hour,
+    c.events_minute,
+    c.events_schedule_kind,
+    c.events_interval_days,
+    c.events_weekday,
+    c.events_month_day,
+    c.digest_days_mode,
     c.last_digest_on,
     c.last_holiday_on,
     c.last_milestone_on,
@@ -433,7 +524,18 @@ function chatWriteParams(chat: ChatRecord): unknown[] {
     chat.mode,
     chat.customDays,
     chat.digestHour,
+    chat.digestMinute,
+    chat.digestSchedule.kind,
+    chat.digestSchedule.intervalDays,
+    chat.digestSchedule.weekday,
+    chat.digestSchedule.monthDay,
     chat.eventsHour,
+    chat.eventsMinute,
+    chat.eventsSchedule.kind,
+    chat.eventsSchedule.intervalDays,
+    chat.eventsSchedule.weekday,
+    chat.eventsSchedule.monthDay,
+    chat.digestDaysMode,
     chat.lastDigestOn,
     chat.lastHolidayOn,
     chat.lastMilestoneOn,
@@ -445,11 +547,13 @@ function chatWriteParams(chat: ChatRecord): unknown[] {
 
 const CHAT_UPSERT_SQL = `
   INSERT INTO chats (
-    chat_id, title, bot_present, added_at, removed_at, mode, custom_days, digest_hour, events_hour,
-    last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+    chat_id, title, bot_present, added_at, removed_at, mode, custom_days,
+    digest_hour, digest_minute, digest_schedule_kind, digest_interval_days, digest_weekday, digest_month_day,
+    events_hour, events_minute, events_schedule_kind, events_interval_days, events_weekday, events_month_day,
+    digest_days_mode, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
     created_at, updated_at
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
   ON CONFLICT (chat_id) DO UPDATE SET
     title = EXCLUDED.title,
     bot_present = EXCLUDED.bot_present,
@@ -458,7 +562,18 @@ const CHAT_UPSERT_SQL = `
     mode = EXCLUDED.mode,
     custom_days = EXCLUDED.custom_days,
     digest_hour = EXCLUDED.digest_hour,
+    digest_minute = EXCLUDED.digest_minute,
+    digest_schedule_kind = EXCLUDED.digest_schedule_kind,
+    digest_interval_days = EXCLUDED.digest_interval_days,
+    digest_weekday = EXCLUDED.digest_weekday,
+    digest_month_day = EXCLUDED.digest_month_day,
     events_hour = EXCLUDED.events_hour,
+    events_minute = EXCLUDED.events_minute,
+    events_schedule_kind = EXCLUDED.events_schedule_kind,
+    events_interval_days = EXCLUDED.events_interval_days,
+    events_weekday = EXCLUDED.events_weekday,
+    events_month_day = EXCLUDED.events_month_day,
+    digest_days_mode = EXCLUDED.digest_days_mode,
     last_digest_on = EXCLUDED.last_digest_on,
     last_holiday_on = EXCLUDED.last_holiday_on,
     last_milestone_on = EXCLUDED.last_milestone_on,
@@ -539,7 +654,12 @@ function blankChat(chatId: number, title: string, timestamp: string, present = t
     mode: 'daily',
     customDays: 14,
     digestHour: DIGEST_HOUR,
+    digestMinute: 0,
+    digestSchedule: scheduleFromLegacyMode('daily', 14),
     eventsHour: DIGEST_HOUR,
+    eventsMinute: 0,
+    eventsSchedule: scheduleFromLegacyMode('daily', 14),
+    digestDaysMode: 'calendar',
     memberIds: [],
     lastDigestOn: null,
     lastHolidayOn: null,
@@ -567,20 +687,20 @@ async function patchChat(chatId: number, patch: (chat: ChatRecord) => void): Pro
   });
 }
 
+const CHAT_INSERT_SQL = `
+  INSERT INTO chats (
+    chat_id, title, bot_present, added_at, removed_at, mode, custom_days,
+    digest_hour, digest_minute, digest_schedule_kind, digest_interval_days, digest_weekday, digest_month_day,
+    events_hour, events_minute, events_schedule_kind, events_interval_days, events_weekday, events_month_day,
+    digest_days_mode, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+    created_at, updated_at
+  )
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+  ON CONFLICT (chat_id) DO NOTHING
+`;
+
 async function createChat(client: DbClient, chat: ChatRecord): Promise<boolean> {
-  const result = await client.query(
-    `
-    INSERT INTO chats (
-      chat_id, title, bot_present, added_at, removed_at, mode, custom_days, digest_hour, events_hour,
-      last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
-      created_at, updated_at
-    )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
-    ON CONFLICT (chat_id) DO NOTHING
-    RETURNING chat_id
-    `,
-    chatWriteParams(chat),
-  );
+  const result = await client.query(`${CHAT_INSERT_SQL} RETURNING chat_id`, chatWriteParams(chat));
   if ((result.rowCount ?? 0) === 0) {
     return false;
   }
@@ -662,21 +782,6 @@ export async function getUsersByIds(telegramIds: number[]): Promise<UserRecord[]
   return users;
 }
 
-export function digestEveryDays(chat: ChatRecord): number {
-  switch (chat.mode) {
-    case 'daily':
-      return 1;
-    case 'weekly':
-      return 7;
-    case 'monthly':
-      return 30;
-    case 'custom':
-      return normalizeCustomDays(chat.customDays);
-    case 'never':
-      return Number.POSITIVE_INFINITY;
-  }
-}
-
 export async function listChats(): Promise<ChatRecord[]> {
   const result = await query<ChatRow>(`${CHAT_SELECT} ORDER BY c.chat_id`);
   return result.rows.map(mapChat);
@@ -688,12 +793,20 @@ export async function listChatsDue(todayKey: string, hourNow: number, tomorrowHo
     `
     ${CHAT_SELECT}
     WHERE c.bot_present = true
-      AND c.mode <> 'never'
       AND (
-        ($2::int >= c.events_hour AND c.last_milestone_on IS DISTINCT FROM $1)
-        OR ($2::int >= c.events_hour AND c.last_holiday_on IS DISTINCT FROM $1)
-        OR ($2::int >= $3::int AND c.last_tomorrow_on IS DISTINCT FROM $1)
-        OR ($2::int >= c.digest_hour AND c.last_digest_on IS DISTINCT FROM $1)
+        (
+          c.digest_schedule_kind <> 'never'
+          AND $2::int >= c.digest_hour
+          AND c.last_digest_on IS DISTINCT FROM $1
+        )
+        OR (
+          c.events_schedule_kind <> 'never'
+          AND (
+            ($2::int >= c.events_hour AND c.last_milestone_on IS DISTINCT FROM $1)
+            OR ($2::int >= c.events_hour AND c.last_holiday_on IS DISTINCT FROM $1)
+            OR ($2::int >= $3::int AND c.last_tomorrow_on IS DISTINCT FROM $1)
+          )
+        )
       )
     ORDER BY c.chat_id
     `,
@@ -886,7 +999,12 @@ function absorbMigratedChat(to: ChatRecord, from: ChatRecord, timestamp: string)
     to.mode = from.mode;
     to.customDays = from.customDays;
     to.digestHour = from.digestHour;
+    to.digestMinute = from.digestMinute;
+    to.digestSchedule = from.digestSchedule;
     to.eventsHour = from.eventsHour;
+    to.eventsMinute = from.eventsMinute;
+    to.eventsSchedule = from.eventsSchedule;
+    to.digestDaysMode = from.digestDaysMode;
     to.lastDigestOn = from.lastDigestOn;
     to.lastHolidayOn = from.lastHolidayOn;
     to.lastMilestoneOn = from.lastMilestoneOn;
@@ -1007,21 +1125,91 @@ export async function removeChatMembers(chatId: number, telegramIds: number[]): 
   });
 }
 
-export async function setChatDigest(
+export async function setChatDigestDaysMode(
   chatId: number,
   title: string,
-  mode: DigestMode,
-  customDays?: number,
+  mode: DigestDaysMode,
 ): Promise<ChatRecord> {
   await ensureChat(chatId, title);
   return (
     (await patchChat(chatId, (chat) => {
-      chat.mode = mode;
+      chat.digestDaysMode = normalizeDigestDaysMode(mode);
       if (title) {
         chat.title = title;
       }
-      if (mode === 'custom' && customDays !== undefined) {
-        chat.customDays = customDays;
+    })) ?? (await ensureChat(chatId, title))
+  );
+}
+
+export async function setChatDigestSchedule(
+  chatId: number,
+  title: string,
+  schedule: AutoSchedule,
+): Promise<ChatRecord> {
+  await ensureChat(chatId, title);
+  const normalized = normalizeAutoSchedule(schedule);
+  return (
+    (await patchChat(chatId, (chat) => {
+      chat.digestSchedule = normalized;
+      if (title) {
+        chat.title = title;
+      }
+    })) ?? (await ensureChat(chatId, title))
+  );
+}
+
+export async function setChatEventsSchedule(
+  chatId: number,
+  title: string,
+  schedule: AutoSchedule,
+): Promise<ChatRecord> {
+  await ensureChat(chatId, title);
+  const normalized = normalizeAutoSchedule(schedule);
+  return (
+    (await patchChat(chatId, (chat) => {
+      chat.eventsSchedule = normalized;
+      if (title) {
+        chat.title = title;
+      }
+    })) ?? (await ensureChat(chatId, title))
+  );
+}
+
+export async function setChatDigestClock(
+  chatId: number,
+  title: string,
+  hour: number,
+  minute: number,
+): Promise<ChatRecord> {
+  await ensureChat(chatId, title);
+  const normalizedHour = normalizeDigestHour(hour);
+  const normalizedMinute = normalizeClockMinute(minute);
+  return (
+    (await patchChat(chatId, (chat) => {
+      chat.digestHour = normalizedHour;
+      chat.digestMinute = normalizedMinute;
+      if (title) {
+        chat.title = title;
+      }
+    })) ?? (await ensureChat(chatId, title))
+  );
+}
+
+export async function setChatEventsClock(
+  chatId: number,
+  title: string,
+  hour: number,
+  minute: number,
+): Promise<ChatRecord> {
+  await ensureChat(chatId, title);
+  const normalizedHour = normalizeDigestHour(hour);
+  const normalizedMinute = normalizeClockMinute(minute);
+  return (
+    (await patchChat(chatId, (chat) => {
+      chat.eventsHour = normalizedHour;
+      chat.eventsMinute = normalizedMinute;
+      if (title) {
+        chat.title = title;
       }
     })) ?? (await ensureChat(chatId, title))
   );
@@ -1204,16 +1392,25 @@ function chatFromJson(key: string, value: unknown): ChatRecord {
     ? record.memberIds.map(asFiniteNumber).filter((id): id is number => id !== null)
     : [];
   const digestHour = normalizeDigestHour(record.digestHour);
+  const mode = normalizeMode(record.mode);
+  const customDays =
+    typeof record.customDays === 'number' && Number.isFinite(record.customDays) ? Math.trunc(record.customDays) : 14;
+  const legacySchedule = scheduleFromLegacyMode(mode, customDays);
   return normalizeChat({
     chatId,
     title: asText(record.title) ?? '',
     botPresent: typeof record.botPresent === 'boolean' ? record.botPresent : true,
     addedAt: asText(record.addedAt) ?? (record.botPresent === false ? null : asText(record.createdAt) ?? timestamp),
     removedAt: asText(record.removedAt) ?? (record.botPresent === false ? asText(record.updatedAt) : null),
-    mode: normalizeMode(record.mode),
-    customDays: typeof record.customDays === 'number' && Number.isFinite(record.customDays) ? Math.trunc(record.customDays) : 14,
+    mode,
+    customDays,
     digestHour,
+    digestMinute: 0,
+    digestSchedule: legacySchedule,
     eventsHour: normalizeDigestHour(record.eventsHour ?? digestHour),
+    eventsMinute: 0,
+    eventsSchedule: legacySchedule,
+    digestDaysMode: normalizeDigestDaysMode(record.digestDaysMode),
     memberIds: [...new Set(memberIds)],
     lastDigestOn: asText(record.lastDigestOn),
     lastHolidayOn: asText(record.lastHolidayOn),
