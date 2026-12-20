@@ -1,5 +1,6 @@
-import { type AutoSchedule, type AutoScheduleKind, normalizeAutoSchedule, weekdayLabel } from './chatSchedule';
+import { type AutoSchedule, normalizeAutoSchedule, weekdayLabel } from './chatSchedule';
 import type { DigestDaysMode } from './store';
+import { parseMskOffsetInput, timeZoneFromMskOffset } from './time';
 
 export type TimerSettingsCommand =
   | { action: 'show' }
@@ -7,7 +8,8 @@ export type TimerSettingsCommand =
   | { action: 'events_schedule'; schedule: AutoSchedule }
   | { action: 'digest_time'; hour: number; minute: number }
   | { action: 'events_time'; hour: number; minute: number }
-  | { action: 'ddd_mode'; mode: DigestDaysMode };
+  | { action: 'ddd_mode'; mode: DigestDaysMode }
+  | { action: 'time_zone'; timeZone: string };
 
 const SETTINGS_SHOW = /^настройки(?:\s*⚙️?)?\s*$/iu;
 
@@ -143,6 +145,22 @@ export function parseTimerSettingsCommand(rawText: string): TimerSettingsCommand
   if (eventsTime !== undefined) {
     const clock = parseClockTail(eventsTime);
     return clock ? { action: 'events_time', ...clock } : null;
+  }
+
+  const zoneTail = commandTail(text, 'Пояс');
+  if (zoneTail !== undefined) {
+    if (!zoneTail) {
+      return null;
+    }
+    const offset = parseMskOffsetInput(zoneTail);
+    if (offset === null) {
+      return null;
+    }
+    const timeZone = timeZoneFromMskOffset(offset);
+    if (!timeZone) {
+      return null;
+    }
+    return { action: 'time_zone', timeZone };
   }
 
   return null;

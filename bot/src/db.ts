@@ -276,6 +276,20 @@ async function applyTimeZones(client: PoolClient): Promise<void> {
   );
   await client.query(`ALTER TABLE users ALTER COLUMN time_zone SET DEFAULT '${moscow}'`);
   await client.query('ALTER TABLE users ALTER COLUMN time_zone SET NOT NULL');
+
+  await client.query('ALTER TABLE chats ADD COLUMN IF NOT EXISTS time_zone text');
+  await client.query(
+    `
+    UPDATE chats
+    SET time_zone = $1
+    WHERE time_zone IS NULL
+       OR btrim(time_zone) = ''
+       OR NOT (time_zone = ANY($2::text[]))
+    `,
+    [moscow, allowed],
+  );
+  await client.query(`ALTER TABLE chats ALTER COLUMN time_zone SET DEFAULT '${moscow}'`);
+  await client.query('ALTER TABLE chats ALTER COLUMN time_zone SET NOT NULL');
 }
 
 function warnIfRemoteWithoutSsl(connectionString: string): void {

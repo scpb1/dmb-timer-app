@@ -10,6 +10,21 @@ export interface TimeZoneChoice {
 }
 
 /** Пояса России. Подпись – город-ориентир и сдвиг от Москвы. */
+/** Сдвиг от Москвы (часы) → IANA. Диапазон МСК-1 … МСК+9. */
+export const MSK_OFFSET_TO_ZONE: Readonly<Record<number, string>> = {
+  [-1]: 'Europe/Kaliningrad',
+  0: 'Europe/Moscow',
+  1: 'Europe/Samara',
+  2: 'Asia/Yekaterinburg',
+  3: 'Asia/Omsk',
+  4: 'Asia/Krasnoyarsk',
+  5: 'Asia/Irkutsk',
+  6: 'Asia/Yakutsk',
+  7: 'Asia/Vladivostok',
+  8: 'Asia/Magadan',
+  9: 'Asia/Kamchatka',
+};
+
 export const TIME_ZONE_CHOICES: TimeZoneChoice[] = [
   { id: 'Europe/Kaliningrad', label: 'Калининград, МСК-1' },
   { id: 'Europe/Moscow', label: 'Москва, МСК' },
@@ -106,4 +121,43 @@ export function zonedNow(timeZone: string | null | undefined, now: Date = new Da
 
 export function zonedToday(timeZone: string | null | undefined, now: Date = new Date()): Date {
   return moscowCalendarToday(now, normalizeTimeZone(timeZone));
+}
+
+export function mskOffsetFromTimeZone(timeZone: string): number {
+  const normalized = normalizeTimeZone(timeZone);
+  for (const [offset, id] of Object.entries(MSK_OFFSET_TO_ZONE)) {
+    if (id === normalized) {
+      return Number(offset);
+    }
+  }
+  return 0;
+}
+
+export function mskOffsetLabel(offset: number): string {
+  if (offset === 0) {
+    return 'МСК';
+  }
+  if (offset > 0) {
+    return `МСК+${offset}`;
+  }
+  return `МСК${offset}`;
+}
+
+export function timeZoneFromMskOffset(offset: number): string | null {
+  return MSK_OFFSET_TO_ZONE[offset] ?? null;
+}
+
+/** Сдвиг от Москвы: «+3», «-1», «0», «+0». */
+export function parseMskOffsetInput(text: string): number | null {
+  const trimmed = text.trim();
+  const match = /^([+-])?(\d{1,2})$/u.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+  const magnitude = Number(match[2]);
+  if (!Number.isFinite(magnitude)) {
+    return null;
+  }
+  const offset = match[1] === '-' ? -magnitude : magnitude;
+  return timeZoneFromMskOffset(offset) ? offset : null;
 }

@@ -65,7 +65,8 @@ import {
 } from './privateProfile';
 import * as copy from './texts';
 import { BTN } from './texts';
-import { moscowCalendarToday } from './time';
+import { getChat } from './store';
+import { MOSCOW_TIME_ZONE, moscowCalendarToday, zonedToday } from './time';
 
 const MENU_BUTTONS = new Set<string>([BTN.term, BTN.holidays, BTN.author, BTN.dates]);
 
@@ -228,7 +229,10 @@ export async function handleText(ctx: TextContext): Promise<void> {
     return;
   }
 
-  const calendarToday = moscowCalendarToday();
+  const calendarToday =
+    ctx.chat.type !== 'private'
+      ? zonedToday((await getChat(ctx.chat.id))?.timeZone ?? MOSCOW_TIME_ZONE)
+      : moscowCalendarToday();
   if (ctx.chat.type !== 'private') {
     const chatCalendar = parseCalendarChatAsk(text, calendarToday);
     if (chatCalendar) {

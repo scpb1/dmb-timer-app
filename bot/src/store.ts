@@ -10,7 +10,7 @@ import { config } from './config';
 import { query, withTransaction, type DbClient } from './db';
 import { emptyEvents, KNOWN_EVENTS, normalizeEvents, type EventsStorage } from './events';
 import { fromIsoDay } from './progress';
-import { DIGEST_HOUR, normalizeTimeZone } from './time';
+import { DIGEST_HOUR, MOSCOW_TIME_ZONE, normalizeTimeZone } from './time';
 
 export type { AutoSchedule };
 
@@ -75,6 +75,8 @@ export interface ChatRecord {
   eventsMinute: number;
   eventsSchedule: AutoSchedule;
   digestDaysMode: DigestDaysMode;
+  /** Единый пояс беседы для дня и таймера в чате. */
+  timeZone: string;
   memberIds: number[];
   lastDigestOn: string | null;
   lastHolidayOn: string | null;
@@ -121,6 +123,7 @@ interface ChatRow {
   events_weekday: number;
   events_month_day: number;
   digest_days_mode: string;
+  time_zone: string | null;
   last_digest_on: string | null;
   last_holiday_on: string | null;
   last_milestone_on: string | null;
@@ -259,6 +262,7 @@ function normalizeChat(chat: ChatRecord): ChatRecord {
     eventsMinute: normalizeClockMinute(chat.eventsMinute),
     eventsSchedule: normalizeAutoSchedule(chat.eventsSchedule),
     digestDaysMode: normalizeDigestDaysMode(chat.digestDaysMode),
+    timeZone: normalizeTimeZone(chat.timeZone),
     lastMilestoneOn: chat.lastMilestoneOn ?? null,
     lastTomorrowOn: chat.lastTomorrowOn ?? null,
   };
@@ -296,6 +300,7 @@ function mapChat(row: ChatRow): ChatRecord {
     eventsMinute: row.events_minute,
     eventsSchedule,
     digestDaysMode: normalizeDigestDaysMode(row.digest_days_mode),
+    timeZone: normalizeTimeZone(row.time_zone),
     memberIds: memberIdsOf(row.member_ids),
     lastDigestOn: row.last_digest_on ?? null,
     lastHolidayOn: row.last_holiday_on ?? null,
@@ -340,6 +345,7 @@ const CHAT_SELECT = `
     c.events_weekday,
     c.events_month_day,
     c.digest_days_mode,
+    c.time_zone,
     c.last_digest_on,
     c.last_holiday_on,
     c.last_milestone_on,
@@ -536,6 +542,7 @@ function chatWriteParams(chat: ChatRecord): unknown[] {
     chat.eventsSchedule.weekday,
     chat.eventsSchedule.monthDay,
     chat.digestDaysMode,
+    chat.timeZone,
     chat.lastDigestOn,
     chat.lastHolidayOn,
     chat.lastMilestoneOn,
@@ -550,10 +557,10 @@ const CHAT_UPSERT_SQL = `
     chat_id, title, bot_present, added_at, removed_at, mode, custom_days,
     digest_hour, digest_minute, digest_schedule_kind, digest_interval_days, digest_weekday, digest_month_day,
     events_hour, events_minute, events_schedule_kind, events_interval_days, events_weekday, events_month_day,
-    digest_days_mode, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+    digest_days_mode, time_zone, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
     created_at, updated_at
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
   ON CONFLICT (chat_id) DO UPDATE SET
     title = EXCLUDED.title,
     bot_present = EXCLUDED.bot_present,
@@ -574,6 +581,7 @@ const CHAT_UPSERT_SQL = `
     events_weekday = EXCLUDED.events_weekday,
     events_month_day = EXCLUDED.events_month_day,
     digest_days_mode = EXCLUDED.digest_days_mode,
+    time_zone = EXCLUDED.time_zone,
     last_digest_on = EXCLUDED.last_digest_on,
     last_holiday_on = EXCLUDED.last_holiday_on,
     last_milestone_on = EXCLUDED.last_milestone_on,
@@ -660,6 +668,7 @@ function blankChat(chatId: number, title: string, timestamp: string, present = t
     eventsMinute: 0,
     eventsSchedule: scheduleFromLegacyMode('daily', 14),
     digestDaysMode: 'calendar',
+    timeZone: MOSCOW_TIME_ZONE,
     memberIds: [],
     lastDigestOn: null,
     lastHolidayOn: null,
@@ -692,10 +701,10 @@ const CHAT_INSERT_SQL = `
     chat_id, title, bot_present, added_at, removed_at, mode, custom_days,
     digest_hour, digest_minute, digest_schedule_kind, digest_interval_days, digest_weekday, digest_month_day,
     events_hour, events_minute, events_schedule_kind, events_interval_days, events_weekday, events_month_day,
-    digest_days_mode, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
+    digest_days_mode, time_zone, last_digest_on, last_holiday_on, last_milestone_on, last_tomorrow_on,
     created_at, updated_at
   )
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
   ON CONFLICT (chat_id) DO NOTHING
 `;
 
@@ -792,11 +801,7 @@ export async function listChats(): Promise<ChatRecord[]> {
 }
 
 /** Чаты, которым в этот час ещё есть что отправить. Остальных не таскаем вместе с участниками. */
-export async function listChatsDue(
-  todayKey: string,
-  hourNow: number,
-  minuteNow = 0,
-): Promise<ChatRecord[]> {
+export async function listChatsDue(hourNow: number, minuteNow = 0): Promise<ChatRecord[]> {
   const result = await query<ChatRow>(
     `
     ${CHAT_SELECT}
@@ -805,28 +810,21 @@ export async function listChatsDue(
         (
           c.digest_schedule_kind <> 'never'
           AND (
-            $2::int > c.digest_hour
-            OR ($2::int = c.digest_hour AND $3::int >= c.digest_minute)
+            $1::int > c.digest_hour
+            OR ($1::int = c.digest_hour AND $2::int >= c.digest_minute)
           )
-          AND c.last_digest_on IS DISTINCT FROM $1
         )
         OR (
           c.events_schedule_kind <> 'never'
           AND (
-            (
-              ($2::int > c.events_hour OR ($2::int = c.events_hour AND $3::int >= c.events_minute))
-              AND c.last_milestone_on IS DISTINCT FROM $1
-            )
-            OR (
-              ($2::int > c.events_hour OR ($2::int = c.events_hour AND $3::int >= c.events_minute))
-              AND c.last_holiday_on IS DISTINCT FROM $1
-            )
+            $1::int > c.events_hour
+            OR ($1::int = c.events_hour AND $2::int >= c.events_minute)
           )
         )
       )
     ORDER BY c.chat_id
     `,
-    [todayKey, hourNow, minuteNow],
+    [hourNow, minuteNow],
   );
   return result.rows.map(mapChat);
 }
@@ -1021,6 +1019,7 @@ function absorbMigratedChat(to: ChatRecord, from: ChatRecord, timestamp: string)
     to.eventsMinute = from.eventsMinute;
     to.eventsSchedule = from.eventsSchedule;
     to.digestDaysMode = from.digestDaysMode;
+    to.timeZone = from.timeZone;
     to.lastDigestOn = from.lastDigestOn;
     to.lastHolidayOn = from.lastHolidayOn;
     to.lastMilestoneOn = from.lastMilestoneOn;
@@ -1204,6 +1203,19 @@ export async function setChatDigestClock(
     (await patchChat(chatId, (chat) => {
       chat.digestHour = normalizedHour;
       chat.digestMinute = normalizedMinute;
+      if (title) {
+        chat.title = title;
+      }
+    })) ?? (await ensureChat(chatId, title))
+  );
+}
+
+export async function setChatTimeZone(chatId: number, title: string, timeZone: string): Promise<ChatRecord> {
+  await ensureChat(chatId, title);
+  const normalized = normalizeTimeZone(timeZone);
+  return (
+    (await patchChat(chatId, (chat) => {
+      chat.timeZone = normalized;
       if (title) {
         chat.title = title;
       }
@@ -1454,6 +1466,7 @@ function chatFromJson(key: string, value: unknown): ChatRecord {
     eventsMinute: 0,
     eventsSchedule: legacySchedule,
     digestDaysMode: normalizeDigestDaysMode(record.digestDaysMode),
+    timeZone: normalizeTimeZone(asText(record.timeZone)),
     memberIds: [...new Set(memberIds)],
     lastDigestOn: asText(record.lastDigestOn),
     lastHolidayOn: asText(record.lastHolidayOn),

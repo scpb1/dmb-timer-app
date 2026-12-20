@@ -8,6 +8,7 @@ import {
   setChatDigestSchedule,
   setChatEventsClock,
   setChatEventsSchedule,
+  setChatTimeZone,
   type ChatRecord,
 } from './store';
 import * as copy from './texts';
@@ -85,6 +86,10 @@ async function applyCommand(
     case 'ddd_mode':
       chat = await setChatDigestDaysMode(gate.chatId, gate.title, command.mode);
       await replySaved(ctx, copy.settingsChangeSaved(copy.digestDaysModeSaved(chat.digestDaysMode)));
+      return;
+    case 'time_zone':
+      chat = await setChatTimeZone(gate.chatId, gate.title, command.timeZone);
+      await replySaved(ctx, copy.settingsChangeSaved(copy.chatTimeZoneSaved(chat.timeZone)));
       return;
     default:
       return;

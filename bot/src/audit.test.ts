@@ -130,6 +130,23 @@ test('огромный срок не раздувает автоматическ
   assert.deepEqual(names, ['Призыв', 'Дембель']);
 });
 
+test('поздравление с событием подчёркивает дату и ставит ссылку на девушку', async () => {
+  const { digestHolidayIntro, digestHolidayJoinHint, digestHolidayPersonLine } = await import('./texts');
+  const intro = digestHolidayIntro(new Date('2026-12-20T12:00:00+03:00'));
+  assert.equal(intro, 'Сегодня <u><b>20 декабря 2026</b></u>, а я поздравляю с новой отметкой! 🤍');
+  assert.equal(
+    digestHolidayPersonLine(
+      { telegramId: 42, userName: 'Соня', partnerName: 'Вадим', firstName: 'Соня' },
+      '200 дней до дембеля',
+    ),
+    '<a href="tg://user?id=42">Соня и Вадим</a> празднуют <b>200 дней до дембеля</b>',
+  );
+  assert.equal(
+    digestHolidayJoinHint(),
+    '<i>Чтобы получать поздравления, напиши команду <code>Новый таймер</code> или /newdmb</i>',
+  );
+});
+
 test('длинная html-строка не обрывается внутри тега, час 0 остаётся полуночью', async () => {
   const { fitHtmlLine, packMessages } = await import('./digest');
   const { digestTimeMsk } = await import('./texts');

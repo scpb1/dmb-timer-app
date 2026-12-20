@@ -23,6 +23,16 @@ export function coupleHtml(user: { userName: string; partnerName: string; firstN
   return girlEsc;
 }
 
+/** Имена пары со ссылкой на профиль девушки. */
+export function coupleLinkHtml(user: {
+  telegramId: number;
+  userName: string;
+  partnerName: string;
+  firstName: string;
+}): string {
+  return `<a href="tg://user?id=${user.telegramId}">${coupleHtml(user)}</a>`;
+}
+
 export function usernameTagHtml(user: { username: string | null }, include: boolean): string {
   if (!include) {
     return '';

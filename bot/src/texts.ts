@@ -20,7 +20,7 @@ import {
 } from './events';
 import { TELEGRAM_MESSAGE_LIMIT } from './limits';
 import { autoScheduleEnabled, formatClock, scheduleSummaryLine } from './chatSchedule';
-import { coupleHtml, escapeHtml, personHtml, userLinkHtml } from './mention';
+import { coupleHtml, coupleLinkHtml, escapeHtml, personHtml, userLinkHtml } from './mention';
 import {
   calculateServiceProgress,
   formatClockLines,
@@ -38,6 +38,8 @@ import {
   DIGEST_HOUR,
   moscowCalendarToday,
   moscowNow,
+  mskOffsetFromTimeZone,
+  mskOffsetLabel,
   timeZoneLabel,
   zonedNow,
   zonedToday,
@@ -244,13 +246,18 @@ function termTitle(emoji: string, title: string, subjectHtml?: string): string {
   return subjectHtml ? `${line} ${subjectHtml}` : line;
 }
 
-export function termMessage(user: UserRecord, now = new Date(), subjectHtml?: string): string {
+export function termMessage(
+  user: UserRecord,
+  now = new Date(),
+  subjectHtml?: string,
+  timeZone: string = user.timeZone,
+): string {
   if (!user.enlistmentDate || !user.demobilizationDate) {
     return needDates(user.userName);
   }
 
-  const clock = zonedNow(user.timeZone, now);
-  const today = zonedToday(user.timeZone, now);
+  const clock = zonedNow(timeZone, now);
+  const today = zonedToday(timeZone, now);
   const enlistment = fromIsoDay(user.enlistmentDate);
   const demobilization = fromIsoDay(user.demobilizationDate);
   if (!enlistment || !demobilization) {
@@ -316,9 +323,9 @@ export function eventsMessages(user: UserRecord, now = new Date()): string[] {
   } else if (events.length === 0) {
     lines.push('', escapeHtml('На оставшийся срок событий нет.'));
   } else {
-    events.forEach((event, index) => {
-      lines.push('', `${index + 1}. ${formatEventLine(event, today)}`);
-    });
+    for (const event of events) {
+      lines.push('', formatEventLine(event, today));
+    }
   }
   return packLines(lines, TELEGRAM_MESSAGE_LIMIT);
 }
@@ -793,7 +800,12 @@ export function nearestEventMessage(user: UserRecord, today = zonedToday(user.ti
   return formatNextEventTeaser(next, today);
 }
 
-export function nearestEventForPersonMessage(user: UserRecord, today = zonedToday(user.timeZone)): string {
+export function nearestEventForPersonMessage(
+  user: UserRecord,
+  timeZone: string = user.timeZone,
+  now = new Date(),
+): string {
+  const today = zonedToday(timeZone, now);
   const name = personHtml(user);
   const line = nearestEventMessage(user, today);
   if (!line) {
@@ -802,14 +814,18 @@ export function nearestEventForPersonMessage(user: UserRecord, today = zonedToda
   return `${boldText(name)}\n\n${line}`;
 }
 
-export function groupNearestEventsMessage(users: UserRecord[], now = new Date()): string[] {
+export function groupNearestEventsMessage(
+  users: UserRecord[],
+  timeZone: string,
+  now = new Date(),
+): string[] {
   const lines: string[] = [`📍 ${boldText('Ближайшие события участников чата')}`, ''];
   const rows: string[] = [];
+  const today = zonedToday(timeZone, now);
   for (const user of users) {
     if (!user.enlistmentDate || !user.demobilizationDate) {
       continue;
     }
-    const today = zonedToday(user.timeZone, now);
     const enlistment = fromIsoDay(user.enlistmentDate);
     const demobilization = fromIsoDay(user.demobilizationDate);
     const next = findNextUpcomingEvent(user.events, enlistment, demobilization, today);
@@ -864,16 +880,19 @@ function calendarGroupBlockForUser(user: UserRecord, monthAnchor: Date, today: D
 
 export function calendarMonthForPersonMessage(
   user: UserRecord,
-  today = zonedToday(user.timeZone),
-  monthAnchor: Date = today,
+  timeZone: string = user.timeZone,
+  monthAnchor?: Date,
+  now = new Date(),
 ): string[] {
-  const monthTitle = calendarMonthTitle(monthAnchor);
+  const today = zonedToday(timeZone, now);
+  const anchor = monthAnchor ?? today;
+  const monthTitle = calendarMonthTitle(anchor);
   const monthEsc = escapeHtml(monthTitle);
   const header = `🪖 События пары ${coupleBoldUnderlineHtml(user)} на ${monthEsc}:`;
   if (!user.enlistmentDate || !user.demobilizationDate) {
     return packLines([header, '', 'Сначала поставь даты службы в личке'], TELEGRAM_MESSAGE_LIMIT);
   }
-  const events = groupDisplayEventsByDay(calendarMonthEventsForUser(user, monthAnchor, today));
+  const events = groupDisplayEventsByDay(calendarMonthEventsForUser(user, anchor, today));
   const lines = [header, ''];
   if (events.length === 0) {
     lines.push(`В ${monthTitle.toLocaleLowerCase('ru')} событий нет`);
@@ -885,15 +904,18 @@ export function calendarMonthForPersonMessage(
 
 export function groupCalendarMonthMessage(
   users: UserRecord[],
-  today = moscowCalendarToday(),
-  monthAnchor: Date = today,
+  timeZone: string,
+  monthAnchor?: Date,
+  now = new Date(),
 ): string[] {
-  const monthTitle = calendarMonthTitle(monthAnchor);
+  const today = zonedToday(timeZone, now);
+  const anchor = monthAnchor ?? today;
+  const monthTitle = calendarMonthTitle(anchor);
   const monthEsc = escapeHtml(monthTitle);
   const lines: string[] = [`🪖 События участников чата на ${monthEsc}:`, ''];
   const blocks: string[][] = [];
   for (const user of users) {
-    const block = calendarGroupBlockForUser(user, monthAnchor, zonedToday(user.timeZone));
+    const block = calendarGroupBlockForUser(user, anchor, today);
     if (block.length === 0) {
       continue;
     }
@@ -924,7 +946,7 @@ export function groupHello(): string {
     `– все пары сводки (${codeText('список всех участников чата')} или /list_all_members);`,
     `– события на сегодня (${codeText('События')} или /list_events), в том числе свои события пары`,
     '',
-    `✍🏻 Сводку ддд присылаю в настраиваемый час (по умолчанию ${digestTime}). События и поздравления с призывом и дембелем – не раньше часа событий, по умолчанию тоже ${digestTime}. Часы беседы считаются по Москве.`,
+    `✍🏻 Сводку ддд присылаю в настраиваемый час по Москве (по умолчанию ${digestTime}). События и поздравления – не раньше часа событий, тоже по Москве. Календарный день в беседе по умолчанию московский – сменить ${codeText('Пояс +N')} в настройках`,
     '',
     `Админы: ${codeText('Настройки ⚙️')} или /lists_settings – настройки таймера беседы`,
     '',
@@ -972,8 +994,25 @@ export function digestListJoinHint(): string {
   return 'Чтобы попасть в этот список, напиши мне в личку и укажи даты, а затем в этом чате пришли команду Новый таймер или /newdmb';
 }
 
+export function digestHolidayIntro(now: Date = new Date()): string {
+  const date = escapeHtml(formatHumanDate(moscowCalendarToday(now)));
+  return `Сегодня <u><b>${date}</b></u>, а я поздравляю с новой отметкой! 🤍`;
+}
+
+export function digestHolidayPersonLine(
+  user: {
+    telegramId: number;
+    userName: string;
+    partnerName: string;
+    firstName: string;
+  },
+  title: string,
+): string {
+  return `${coupleLinkHtml(user)} празднуют ${boldText(title.toLocaleLowerCase('ru'))}`;
+}
+
 export function digestHolidayJoinHint(): string {
-  return 'Чтобы получать поздравления, напиши мне в личку и укажи даты, а затем в этом чате пришли команду Новый таймер или /newdmb';
+  return `<i>Чтобы получать поздравления, напиши команду ${codeText('Новый таймер')} или /newdmb</i>`;
 }
 
 export function groupDemobilizationCelebration(user: UserRecord): string {
@@ -1007,49 +1046,78 @@ export function digestDaysModeSaved(mode: DigestDaysMode): string {
   return mode === 'timer' ? 'Режим ддд: по таймеру' : 'Режим ддд: по календарю';
 }
 
+export function chatTimeZoneSaved(timeZone: string): string {
+  const offset = mskOffsetFromTimeZone(timeZone);
+  return `Часовой пояс беседы – ${timeZoneLabel(timeZone)} (${mskOffsetLabel(offset)})`;
+}
+
 export function settingsChangeSaved(line: string): string {
   return line;
+}
+
+function autoSettingStatusLine(
+  label: string,
+  on: boolean,
+  when: string,
+  clock: string,
+  zone: string,
+): string {
+  if (!on) {
+    return `${label}: нет ❌`;
+  }
+  return `${label}: ${when}, ${clock} ${zone} ✅`;
 }
 
 export function timerSettingsMessage(chat: ChatRecord): string {
   const digestOn = autoScheduleEnabled(chat.digestSchedule);
   const eventsOn = autoScheduleEnabled(chat.eventsSchedule);
   const dddLabel = chat.digestDaysMode === 'timer' ? 'по таймеру ⏳' : 'по календарю 📆';
-  const digestWhen = digestOn ? scheduleSummaryLine(chat.digestSchedule) : 'выключена';
-  const eventsWhen = eventsOn ? scheduleSummaryLine(chat.eventsSchedule) : 'выключены';
-  const digestClock = formatClock(chat.digestHour, chat.digestMinute);
-  const eventsClock = formatClock(chat.eventsHour, chat.eventsMinute);
+  const zoneOffset = mskOffsetLabel(mskOffsetFromTimeZone(chat.timeZone));
 
   return [
-    'Настройки ⚙️',
-    '<b>Настройки таймера</b>',
+    `⚙️ ${boldText('Настройки таймера')}`,
     '',
-    `Автосводка: ${digestOn ? 'да ✅' : 'нет ❌'} (${digestWhen}, с ${digestClock} МСК)`,
-    `Автопоздравления: ${eventsOn ? 'да ✅' : 'нет ❌'} (${eventsWhen}, с ${eventsClock} МСК)`,
+    autoSettingStatusLine(
+      'Автосводка',
+      digestOn,
+      scheduleSummaryLine(chat.digestSchedule),
+      formatClock(chat.digestHour, chat.digestMinute),
+      zoneOffset,
+    ),
+    autoSettingStatusLine(
+      'Автопоздравления',
+      eventsOn,
+      scheduleSummaryLine(chat.eventsSchedule),
+      formatClock(chat.eventsHour, chat.eventsMinute),
+      zoneOffset,
+    ),
     `Режим отображения ддд: ${dddLabel}`,
+    `Пояс: ${escapeHtml(timeZoneLabel(chat.timeZone))}`,
     '',
     '<i><b>КАК НАСТРОИТЬ АВТОСВОДКУ/АВТОПОЗДРАВЛЕНИЯ</b></i>',
     '',
-    `${codeText('Частота сводки 10')} – каждые 10 дней`,
-    `${codeText('Частота поздравлений 10')} – каждые 10 дней`,
-    `${codeText('Частота сводки понедельник')} – каждый понедельник (и другие дни недели)`,
-    `${codeText('Частота поздравлений 8 число')} – каждое 8-е число месяца`,
+    `${codeText('Частота сводки N')} / ${codeText('Частота поздравлений N')} (каждые N дней)`,
+    `${codeText('Частота сводки понедельник')} / ${codeText('Частота поздравлений понедельник')} (каждый пн) и другие дни`,
+    `${codeText('Частота сводки 8 число')} / ${codeText('Частота поздравлений 8 число')} (каждое 8 число месяца) и другие числа`,
     `${codeText('Частота сводки никогда')} / ${codeText('Частота поздравлений никогда')}`,
     '',
-    '❗️ <b>Важно</b> – если выбрано 29–31 число месяца, а в месяце меньше дней, сводка или поздравления придут в последний день месяца',
+    `❗️ ${boldText('Важно:')} если установлена частота каждое 29-31 число месяца, а дней в месяце окажется меньше, сводка придет в последний день месяца.`,
     '',
-    `${codeText('Время сводки 10:00')} – время автосводки (любое время)`,
-    `${codeText('Время поздравлений 10:00')} – время автопоздравлений`,
+    `Чтобы настроить время сводки, нужно вызвать команду ${codeText('Время сводки 10:00')} / ${codeText('Время поздравлений 10:00')} (любое время)`,
     '',
-    '‼️ <b>Более важно</b> – частота и время сводки и поздравлений настраиваются отдельно',
+    `‼️ ${boldText('Более важно:')} частота и время сводки и поздравлений настраивается отдельно друг от друга.`,
     '',
-    '<i><b>КАК НАСТРОИТЬ РЕЖИМ ОТОБРАЖЕНИЯ ДДД</b></i>',
+    '<i><b>КАК НАСТРОИТЬ РЕЖИМ ОТОБРАЖЕНИЯ ДДД:</b></i>',
     '',
     `${codeText('Режим ддд по календарю')} или ${codeText('Режим ддд по таймеру')}`,
     '',
-    '❗️ <b>Чем они отличаются</b> – по календарю считается текущий день, по таймеру – только полные прошедшие сутки',
-    '• по календарю – накануне дембеля в сводке будет 1 ддд',
-    '• по таймеру – накануне дембеля в сводке будет 0 ддд 🫶🏻',
+    `❗️ ${boldText('Чем они отличаются:')} режим по календарю показывает количество ддд, включая текущий день, а режим по таймеру показывает количество полных дней без текущего. Наглядно:`,
+    '- если выбран режим по календарю, в день перед дембелем в сводке вы увидите 1 ддд,',
+    '- если выбран режим по таймеру, в день перед дембелем в сводке вы увидите 0 ддд 🫶🏻',
+    '',
+    '<i><b>КАК НАСТРОИТЬ ЧАСОВОЙ ПОЯС</b></i>',
+    '',
+    `${codeText('Пояс 0')} (МСК) или ${codeText('Пояс +3')} (любой часовой пояс относительно МСК)`,
   ].join('\n');
 }
 
@@ -1081,8 +1149,8 @@ export function groupNeedDates(): string {
   return 'У тебя ещё нет дат службы. Напиши мне в личку, я запишу.';
 }
 
-export function groupTermForPerson(user: UserRecord, now = new Date()): string {
-  return termMessage(user, now, userLinkHtml(user));
+export function groupTermForPerson(user: UserRecord, timeZone: string, now = new Date()): string {
+  return termMessage(user, now, userLinkHtml(user), timeZone);
 }
 
 export function groupTimerOnlyInChat(): string {

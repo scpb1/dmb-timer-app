@@ -4,7 +4,7 @@ import { retryAfterSec } from './apiQueue';
 import { eventsOnDate, joinEventNames, normalizeEventName } from './events';
 import { isDeliveryChatGone, supergroupMigrateId } from './grammyErrors';
 import { TELEGRAM_MESSAGE_LIMIT } from './limits';
-import { coupleHtml, escapeHtml, usernameTagHtml } from './mention';
+import { coupleHtml } from './mention';
 import {
   calculateServiceProgress,
   fromIsoDay,
@@ -36,7 +36,9 @@ import { hasServiceDates } from './serviceUser';
 import { sleep } from './sleep';
 import { moscowCalendarToday, moscowDayKey, moscowParts, zonedNow, zonedToday } from './time';
 import {
+  digestHolidayIntro,
   digestHolidayJoinHint,
+  digestHolidayPersonLine,
   digestListJoinHint,
   groupDemobilizationCelebration,
   groupEnlistmentCelebration,
@@ -123,6 +125,7 @@ export function buildDigestRows(
   calendarToday: Date,
   daysMode: DigestDaysMode = 'calendar',
   now: Date = new Date(),
+  timeZone?: string,
 ): DigestRow[] {
   const rows: DigestRow[] = [];
   for (const user of users) {
@@ -140,7 +143,7 @@ export function buildDigestRows(
       daysMode,
       calendarToday,
       now,
-      user.timeZone,
+      timeZone ?? user.timeZone,
     );
     if (days === null) {
       continue;
@@ -192,15 +195,14 @@ export function buildDigestText(
   calendarToday: Date,
   daysMode: DigestDaysMode = 'calendar',
   now: Date = new Date(),
+  timeZone?: string,
 ): string | null {
-  const lines = buildDigestRows(users, calendarToday, daysMode, now).map((row) => row.line);
+  const lines = buildDigestRows(users, calendarToday, daysMode, now, timeZone).map((row) => row.line);
   if (lines.length === 0) {
     return null;
   }
   return packDigest(lines);
 }
-
-const HOLIDAY_INTRO = 'Поздравляю с пройденным событием! 🤍';
 
 const MILESTONE_ENLISTMENT = normalizeEventName('Призыв');
 const MILESTONE_DEMOBILIZATION = normalizeEventName('Дембель');
@@ -208,17 +210,6 @@ const MILESTONE_DEMOBILIZATION = normalizeEventName('Дембель');
 function isMilestoneEvent(name: string): boolean {
   const key = normalizeEventName(name);
   return key === MILESTONE_ENLISTMENT || key === MILESTONE_DEMOBILIZATION;
-}
-
-function holidayPersonLine(
-  user: UserRecord,
-  title: string,
-  tagUsername: boolean,
-): string {
-  const couple = coupleHtml(user);
-  const eventTitle = escapeHtml(title.toLocaleLowerCase('ru'));
-  const tag = usernameTagHtml(user, tagUsername);
-  return `${couple} празднуют <b>${eventTitle}</b>${tag}.`;
 }
 
 export interface DeliveryPiece {
@@ -234,12 +225,13 @@ export function buildMilestonePieces(
   users: UserRecord[],
   alreadySent?: Set<string>,
   now: Date = new Date(),
+  timeZone?: string,
 ): DeliveryPiece[] {
   const pieces: DeliveryPiece[] = [];
   for (const user of users) {
     const enlistment = user.enlistmentDate ? fromIsoDay(user.enlistmentDate) : null;
     const demobilization = user.demobilizationDate ? fromIsoDay(user.demobilizationDate) : null;
-    const day = zonedToday(user.timeZone, now);
+    const day = zonedToday(timeZone ?? user.timeZone, now);
     const names = eventsOnDate(user.events, enlistment, demobilization, day);
     let hasDemob = false;
     let hasEnlistment = false;
@@ -277,16 +269,16 @@ export function holidayNoticeKey(telegramId: number, title: string): string {
 
 export function buildHolidayLinePieces(
   users: UserRecord[],
-  tagUsernames = false,
   alreadySent?: Set<string>,
   now: Date = new Date(),
+  timeZone?: string,
 ): DeliveryPiece[] {
   const groups = new Map<string, { title: string; people: Array<{ user: UserRecord; names: string[] }> }>();
 
   for (const user of users) {
     const enlistment = user.enlistmentDate ? fromIsoDay(user.enlistmentDate) : null;
     const demobilization = user.demobilizationDate ? fromIsoDay(user.demobilizationDate) : null;
-    const day = zonedToday(user.timeZone, now);
+    const day = zonedToday(timeZone ?? user.timeZone, now);
     const names = eventsOnDate(user.events, enlistment, demobilization, day).filter(
       (name) => !isMilestoneEvent(name),
     );
@@ -311,13 +303,13 @@ export function buildHolidayLinePieces(
     return [];
   }
 
-  const pieces: DeliveryPiece[] = [{ text: HOLIDAY_INTRO, keys: [] }, { text: '', keys: [] }];
+  const pieces: DeliveryPiece[] = [{ text: digestHolidayIntro(now), keys: [] }, { text: '', keys: [] }];
   const sorted = [...groups.values()].sort((a, b) => a.title.localeCompare(b.title, 'ru'));
   for (const group of sorted) {
     const people = [...group.people].sort((a, b) => coupleHtml(a.user).localeCompare(coupleHtml(b.user), 'ru'));
     for (const entry of people) {
       pieces.push({
-        text: holidayPersonLine(entry.user, joinEventNames(entry.names), tagUsernames),
+        text: digestHolidayPersonLine(entry.user, joinEventNames(entry.names)),
         keys: entry.names.map((name) => holidayNoticeKey(entry.user.telegramId, name)),
       });
     }
@@ -326,12 +318,8 @@ export function buildHolidayLinePieces(
   return pieces;
 }
 
-export function buildHolidayLines(
-  users: UserRecord[],
-  today: Date,
-  tagUsernames = false,
-): string[] {
-  return packPieces(buildHolidayLinePieces(users, tagUsernames)).map((piece) => piece.text);
+export function buildHolidayLines(users: UserRecord[], today: Date): string[] {
+  return packPieces(buildHolidayLinePieces(users, undefined, today)).map((piece) => piece.text);
 }
 
 function closeDanglingHtml(text: string): string {
@@ -533,13 +521,13 @@ async function sendHtml(
 
 async function chatUsersForDelivery(
   chatId: number,
-): Promise<{ users: UserRecord[]; chatId: number; digestDaysMode: DigestDaysMode } | null> {
+): Promise<{ users: UserRecord[]; chatId: number; digestDaysMode: DigestDaysMode; timeZone: string } | null> {
   const chat = await getChat(chatId);
   if (!chat) {
     return null;
   }
   const users = await loadChatUsers(chat);
-  return { users, chatId: chat.chatId, digestDaysMode: chat.digestDaysMode };
+  return { users, chatId: chat.chatId, digestDaysMode: chat.digestDaysMode, timeZone: chat.timeZone };
 }
 
 export async function deliverChatHolidays(
@@ -557,15 +545,13 @@ export async function deliverChatHolidays(
   }
 
   let effectiveId = delivery.chatId;
-  const { users } = delivery;
+  const { users, timeZone } = delivery;
   const now = new Date();
-  const today = moscowCalendarToday(now);
-  const tagUsernames = replyToMessageId === undefined;
-  const milestones = buildMilestonePieces(users, undefined, now);
+  const milestones = buildMilestonePieces(users, undefined, now, timeZone);
   for (const message of milestones) {
     effectiveId = await sendHtml(api, effectiveId, message.text, replyToMessageId);
   }
-  const holidayMessages = packPieces(buildHolidayLinePieces(users, tagUsernames, undefined, now));
+  const holidayMessages = packPieces(buildHolidayLinePieces(users, undefined, now, timeZone));
   for (const message of holidayMessages) {
     effectiveId = await sendHtml(api, effectiveId, message.text, replyToMessageId);
   }
@@ -590,9 +576,9 @@ export async function deliverChatDigest(
     return;
   }
 
-  const { users, digestDaysMode } = delivery;
-  const today = moscowCalendarToday();
-  const digest = buildDigestText(users, today, digestDaysMode) ?? emptyDigestText();
+  const { users, digestDaysMode, timeZone } = delivery;
+  const today = zonedToday(timeZone);
+  const digest = buildDigestText(users, today, digestDaysMode, new Date(), timeZone) ?? emptyDigestText();
   await sendHtml(api, delivery.chatId, digest, replyToMessageId);
 }
 
@@ -643,8 +629,6 @@ async function runTick(api: Api): Promise<void> {
     return;
   }
   const now = new Date();
-  const todayKey = moscowDayKey(now);
-  const today = moscowCalendarToday(now);
   const parts = moscowParts(now);
   const hourNow = parts.hour;
   const minuteNow = parts.minute;
@@ -653,18 +637,18 @@ async function runTick(api: Api): Promise<void> {
       chatQuietUntil.delete(chatId);
     }
   }
-  await runDueChats(api, todayKey, today, hourNow, minuteNow, now);
+  await runDueChats(api, hourNow, minuteNow, now);
 }
 
 async function runDueChats(
   api: Api,
-  todayKey: string,
-  today: Date,
   hourNow: number,
   minuteNow: number,
   now: Date,
 ): Promise<void> {
-  for (const chat of await listChatsDue(todayKey, hourNow, minuteNow)) {
+  for (const chat of await listChatsDue(hourNow, minuteNow)) {
+    const todayKey = moscowDayKey(now, chat.timeZone);
+    const today = zonedToday(chat.timeZone, now);
     if ((chatQuietUntil.get(chat.chatId) ?? 0) > Date.now()) {
       continue;
     }
@@ -697,7 +681,7 @@ async function runDueChats(
       chat.lastMilestoneOn !== todayKey
     ) {
       const already = await sentNoticeKeys(chatId, todayKey, 'milestone');
-      const pieces = buildMilestonePieces(users, already, now);
+      const pieces = buildMilestonePieces(users, already, now, chat.timeZone);
       if (pieces.length === 0) {
         await markChatMilestone(chatId, todayKey);
       } else {
@@ -735,7 +719,7 @@ async function runDueChats(
       chat.lastHolidayOn !== todayKey
     ) {
       const already = await sentNoticeKeys(chatId, todayKey, 'holiday');
-      const pieces = packPieces(buildHolidayLinePieces(users, true, already, now));
+      const pieces = packPieces(buildHolidayLinePieces(users, already, now, chat.timeZone));
       if (pieces.length === 0) {
         await markChatHoliday(chatId, todayKey);
       } else {
@@ -774,7 +758,7 @@ async function runDueChats(
     }
 
     try {
-      const digest = buildDigestText(users, today, fresh.digestDaysMode);
+      const digest = buildDigestText(users, today, fresh.digestDaysMode, now, fresh.timeZone);
       if (!digest) {
         await markChatDigest(chatId, todayKey);
         continue;

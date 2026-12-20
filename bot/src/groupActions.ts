@@ -27,9 +27,14 @@ import {
   type UserRecord,
 } from './store';
 import * as copy from './texts';
-import { moscowCalendarToday, zonedToday } from './time';
+import { MOSCOW_TIME_ZONE, zonedToday } from './time';
 
 const heavyUntil = new Map<number, number>();
+
+async function groupTimeZone(chatId: number): Promise<string> {
+  const chat = await getChat(chatId);
+  return chat?.timeZone ?? MOSCOW_TIME_ZONE;
+}
 
 async function tooSoon(ctx: BotContext, chatId: number): Promise<boolean> {
   const now = Date.now();
@@ -177,7 +182,8 @@ export async function showGroupNearestAll(ctx: BotContext): Promise<void> {
     await replyHere(ctx, copy.groupNoNearestEvent(), { parse_mode: 'HTML' });
     return;
   }
-  for (const part of copy.groupNearestEventsMessage(present.users)) {
+  const timeZone = await groupTimeZone(connected.chatId);
+  for (const part of copy.groupNearestEventsMessage(present.users, timeZone)) {
     await replyHere(ctx, part, { parse_mode: 'HTML' });
   }
 }
@@ -191,10 +197,11 @@ export async function replyGroupNearest(ctx: BotContext, ask: TimerAsk = { kind:
   if (!target || (await tellIfDatesMissing(ctx, connected.user, target))) {
     return;
   }
-  await replyHere(ctx, copy.nearestEventForPersonMessage(target), { parse_mode: 'HTML' });
+  const timeZone = await groupTimeZone(connected.chatId);
+  await replyHere(ctx, copy.nearestEventForPersonMessage(target, timeZone), { parse_mode: 'HTML' });
 }
 
-export async function showGroupCalendarAll(ctx: BotContext, monthAnchor = moscowCalendarToday()): Promise<void> {
+export async function showGroupCalendarAll(ctx: BotContext, monthAnchor?: Date): Promise<void> {
   if (await stopIfPrivate(ctx)) {
     return;
   }
@@ -204,8 +211,8 @@ export async function showGroupCalendarAll(ctx: BotContext, monthAnchor = moscow
   }
   const present = await presentChatUsers(connected.chatId);
   const users = present?.users ?? [];
-  const today = moscowCalendarToday();
-  for (const part of copy.groupCalendarMonthMessage(users, today, monthAnchor)) {
+  const timeZone = await groupTimeZone(connected.chatId);
+  for (const part of copy.groupCalendarMonthMessage(users, timeZone, monthAnchor)) {
     await replyHere(ctx, part, { parse_mode: 'HTML' });
   }
 }
@@ -213,7 +220,7 @@ export async function showGroupCalendarAll(ctx: BotContext, monthAnchor = moscow
 export async function replyGroupCalendar(
   ctx: BotContext,
   ask: TimerAsk = { kind: 'self' },
-  monthAnchor = moscowCalendarToday(),
+  monthAnchor?: Date,
   explicitMonth = false,
 ): Promise<void> {
   const connected = await requireGroupMember(ctx);
@@ -224,9 +231,10 @@ export async function replyGroupCalendar(
   if (!target || (await tellIfDatesMissing(ctx, connected.user, target))) {
     return;
   }
-  const today = zonedToday(target.timeZone);
-  const anchor = explicitMonth ? monthAnchor : today;
-  for (const part of copy.calendarMonthForPersonMessage(target, today, anchor)) {
+  const timeZone = await groupTimeZone(connected.chatId);
+  const today = zonedToday(timeZone);
+  const anchor = explicitMonth && monthAnchor ? monthAnchor : today;
+  for (const part of copy.calendarMonthForPersonMessage(target, timeZone, anchor)) {
     await replyHere(ctx, part, { parse_mode: 'HTML' });
   }
 }
@@ -290,7 +298,8 @@ async function showGroupRoster(ctx: BotContext, build: typeof buildActiveRosterM
   }
   const present = await presentChatUsers(connected.chatId);
   const users = present?.users ?? [];
-  for (const part of build(users)) {
+  const today = zonedToday(await groupTimeZone(connected.chatId));
+  for (const part of build(users, today)) {
     await replyHere(ctx, part, { parse_mode: 'HTML' });
   }
 }
@@ -312,10 +321,11 @@ export async function replyGroupTerm(ctx: BotContext, ask: TimerAsk = { kind: 's
   if (!target || (await tellIfDatesMissing(ctx, connected.user, target))) {
     return;
   }
+  const timeZone = await groupTimeZone(connected.chatId);
   const text =
     target.telegramId === connected.user.telegramId
-      ? copy.termMessage(connected.user)
-      : copy.groupTermForPerson(target);
+      ? copy.termMessage(connected.user, new Date(), undefined, timeZone)
+      : copy.groupTermForPerson(target, timeZone);
   await replyHere(ctx, text, { parse_mode: 'HTML' });
 }
 
