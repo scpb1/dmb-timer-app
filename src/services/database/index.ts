@@ -5,7 +5,7 @@ import { eraseDiaryLock } from '@/services/diaryLock';
 import { clearMemoryCaches } from '@/services/memoryCaches';
 import { noteTimerConfigWrite } from '@/services/timerSnapshot';
 import { deleteUserMediaDirectories } from '@/services/userFiles';
-import { deleteAllDiaryEntries, initDiarySchema } from './diary';
+import { bindDiaryDatabase, deleteAllDiaryEntries, initDiarySchema } from './diary';
 import {
   DATABASE_FILES,
   getActiveDatabaseProfile,
@@ -17,12 +17,19 @@ import { ensureSandboxSeeded, reseedSandbox } from './sandboxSeed';
 
 export {
   countDiaryEntriesByKind,
+  ensureDiaryPreviewBackfill,
   getDiaryCalendarMarks,
   getDiaryEntriesByKind,
   getDiaryEntry,
+  getDiaryEntryById,
+  getDiaryListByKind,
+  getLetterThemeById,
+  getLetterThemeTitlesByIds,
   getLetterThemes,
   getUsedLetterThemeIds,
   insertCustomLetterTheme,
+  sealDiaryLetter,
+  subscribeDiaryPreviewUpdates,
   upsertDiaryEntry,
 } from './diary';
 
@@ -68,6 +75,7 @@ async function openProfileDatabase(profile: DatabaseProfileId): Promise<void> {
     }
 
     if (database) {
+      bindDiaryDatabase(null);
       await database.closeAsync();
       database = null;
       openedFileName = null;

@@ -13,7 +13,7 @@ import {
 
 import { DatePicker } from '@/components/common/DatePicker';
 import { FORM_FIELD_HEIGHT } from '@/components/events/formFieldStyles';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
 import {
   PARCEL_CONTENTS_MAX_LENGTH,
   PARCEL_NOTE_MAX_LENGTH,

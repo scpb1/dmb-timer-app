@@ -2,7 +2,7 @@ import { differenceInCalendarDays, format, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
 import { CONFIG_KEYS } from '@/types/config';
-import type { CallEntry, MeetingEntry } from '@/types/trackers';
+import { parseCallsStorage, parseMeetingsStorage } from '@/utils/trackerStorage';
 import { countDiaryEntriesByKind, getConfig, setConfig } from '@/services/database';
 import { inflect, pluralize } from '@/utils/inflection';
 import { logger } from '@/utils/logger';
@@ -66,18 +66,6 @@ export async function markServiceSummaryAutoShown(now: Date = new Date()): Promi
   await setConfig(CONFIG_KEYS.SERVICE_SUMMARY_AUTO_SHOWN_DATE, toDateKey(now));
 }
 
-function parseTrackerEntries<T>(raw: string | null): T[] {
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as { entries?: T[] };
-    return Array.isArray(parsed.entries) ? parsed.entries : [];
-  } catch {
-    return [];
-  }
-}
 
 function formatServiceDate(date: Date): string {
   return format(date, 'd MMMM yyyy', { locale: ru });
@@ -97,8 +85,8 @@ export async function loadServiceSummary(input: {
     getTimerVisitCount(),
   ]);
 
-  const callEntries = parseTrackerEntries<CallEntry>(callsRaw);
-  const meetingEntries = parseTrackerEntries<MeetingEntry>(meetingsRaw);
+  const callEntries = parseCallsStorage(callsRaw).entries;
+  const meetingEntries = parseMeetingsStorage(meetingsRaw).entries;
   const hasDates = Boolean(input.enlistmentDate && input.demobilizationDate);
   const totalDays = hasDates
     ? Math.max(

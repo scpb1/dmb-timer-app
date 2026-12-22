@@ -2,6 +2,7 @@ import { format, startOfDay } from 'date-fns';
 
 import {
   PREDEFINED_EVENT_IDS,
+  dddMilestoneEventId,
   type EventsStorage,
 } from '@/types/events';
 import {
@@ -107,6 +108,33 @@ describe('buildDisplayEvents', () => {
     const half = events.find((event) => event.id === 'custom-half');
     expect(half?.percentValue).toBe(50);
     expect(format(half!.date, 'yyyy-MM-dd')).toBe('2025-07-03');
+  });
+});
+
+describe('режим ддд и даты вех', () => {
+  const enlistment = at('2025-07-08');
+  const demobilization = at('2026-07-08');
+
+  it('200 ддд по календарю 20 декабря, по таймеру 19 декабря, светофор не сдвигается', () => {
+    const calendar = buildDisplayEvents(enlistment, demobilization, EMPTY_STORAGE, enlistment, 'calendar');
+    const timer = buildDisplayEvents(enlistment, demobilization, EMPTY_STORAGE, enlistment, 'timer');
+    const twoHundred = dddMilestoneEventId(200);
+
+    expect(format(calendar.find((event) => event.id === twoHundred)!.date, 'yyyy-MM-dd')).toBe(
+      '2025-12-20',
+    );
+    expect(format(timer.find((event) => event.id === twoHundred)!.date, 'yyyy-MM-dd')).toBe(
+      '2025-12-19',
+    );
+    expect(format(calendar.find((event) => event.id === PREDEFINED_EVENT_IDS.TRAFFIC_GREEN)!.date, 'yyyy-MM-dd')).toBe(
+      '2026-07-07',
+    );
+    expect(format(timer.find((event) => event.id === PREDEFINED_EVENT_IDS.TRAFFIC_RED)!.date, 'yyyy-MM-dd')).toBe(
+      format(calendar.find((event) => event.id === PREDEFINED_EVENT_IDS.TRAFFIC_RED)!.date, 'yyyy-MM-dd'),
+    );
+    expect(format(timer.find((event) => event.id === PREDEFINED_EVENT_IDS.DEMOBILIZATION)!.date, 'yyyy-MM-dd')).toBe(
+      '2026-07-08',
+    );
   });
 });
 

@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Image } from 'react-native';
 
+import { registerMemoryCacheReset } from '@/services/memoryCaches';
+
 export interface ImageSize {
   width: number;
   height: number;
 }
 
 const sizeCache = new Map<string, ImageSize>();
+
+registerMemoryCacheReset(() => {
+  sizeCache.clear();
+});
 
 interface ImageSizeState {
   size: ImageSize | null;
@@ -38,7 +44,11 @@ export function useImageSizeState(uri: string | null | undefined): ImageSizeStat
     Image.getSize(
       uri,
       (width, height) => {
-        if (cancelled || width <= 0 || height <= 0) {
+        if (cancelled) {
+          return;
+        }
+        if (width <= 0 || height <= 0) {
+          setState({ size: null, failed: true });
           return;
         }
         const next = { width, height };

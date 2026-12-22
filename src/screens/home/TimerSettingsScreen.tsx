@@ -28,12 +28,12 @@ import { TimerStickerSheet } from '@/components/timer/TimerStickerSheet';
 import type { HomeStackParamList } from '@/types/navigation';
 import {
   DEFAULT_TIMER_SETTINGS,
+  DOT_GRID_CELL_SHAPE_OPTIONS,
   STAT_CARD_MODE_LABELS,
   defaultProgressBarModeForTimerType,
   getProgressBarModeOptions,
   MILESTONES_LAYOUT_LABELS,
   normalizeProgressBarMode,
-  type DotGridCellShape,
   type MilestonesLayout,
   type StatCardMode,
   type TimerType,
@@ -74,11 +74,6 @@ const PROGRESS_BAR_SEGMENT_LABELS: Record<string, string> = {
 const STAT_CARD_MODE_OPTIONS = (
   Object.entries(STAT_CARD_MODE_LABELS) as [StatCardMode, string][]
 ).map(([value, label]) => ({ value, label }));
-
-const DOT_GRID_CELL_SHAPE_OPTIONS: { value: DotGridCellShape; label: string }[] = [
-  { value: 'circle', label: '● Кружки' },
-  { value: 'heart', label: '♥ Сердечки' },
-];
 
 const MILESTONES_LAYOUT_OPTIONS: { value: MilestonesLayout; label: string }[] = [
   { value: 'spine', label: MILESTONES_LAYOUT_LABELS.spine },
@@ -253,7 +248,7 @@ export function TimerSettingsScreen({ navigation }: Props) {
     if (includeEvent && !timerUpcoming.item) {
       Alert.alert(
         'Нет события',
-        'Включите «Событие на таймере» — ближайшее или закреплённое. Тогда его можно выгрузить вместе с плашкой.',
+        'Включите «Событие на таймере» — ближайшее или закреплённое. Тогда его можно выгрузить вместе с таймером.',
       );
       return;
     }
@@ -279,9 +274,9 @@ export function TimerSettingsScreen({ navigation }: Props) {
 
       await shareTimerImage(stickerRef, {
         captureSize: size,
-        alertTitle: includeEvent ? 'Плашка и событие' : 'Плашка',
+        alertTitle: includeEvent ? 'Таймер и событие' : 'Таймер',
         alertMessage: 'Сохранить в галерею или отправить',
-        shareDialogTitle: includeEvent ? 'Плашка и событие' : 'Плашка',
+        shareDialogTitle: includeEvent ? 'Таймер и событие' : 'Таймер',
       });
     } finally {
       setStickerExport(null);
@@ -289,9 +284,9 @@ export function TimerSettingsScreen({ navigation }: Props) {
   };
 
   const handleExportSticker = () => {
-    Alert.alert('Выгрузить плашку', 'Что положить в картинку?', [
-      { text: 'Только плашку', onPress: () => void exportSticker(false) },
-      { text: 'Плашку и событие', onPress: () => void exportSticker(true) },
+    Alert.alert('Выгрузить таймер', 'Что положить в картинку?', [
+      { text: 'Только таймер', onPress: () => void exportSticker(false) },
+      { text: 'Таймер и событие', onPress: () => void exportSticker(true) },
       { text: 'Отмена', style: 'cancel' },
     ]);
   };
@@ -391,9 +386,11 @@ export function TimerSettingsScreen({ navigation }: Props) {
           />
           <TimerSettingsActionsSection
             theme={theme}
+            settings={settings}
             exportDisabled={stickerExport != null}
             onExport={handleExportSticker}
             onDeleteAll={handleDeleteAllData}
+            onUpdateSettings={updateSettings}
           />
 
           </ScrollView>

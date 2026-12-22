@@ -8,6 +8,7 @@ import { CONFIG_KEYS } from '@/types/config';
 import { getConfig, getDiaryCalendarMarks, setConfig } from '@/services/database';
 import { buildDisplayHolidays, parseHolidaysStorage } from '@/utils/holidayCalculations';
 import { buildDisplayEvents, parseEventsStorage } from '@/utils/eventCalculations';
+import { loadDddCountMode } from '@/services/timerSettingsRepository';
 import {
   EVENT_NOTIFICATION_ID_PREFIX,
   HOLIDAY_NOTIFICATION_ID_PREFIX,
@@ -202,6 +203,7 @@ async function runRescheduleAppNotifications(token: number): Promise<void> {
     const now = new Date();
     const holidaysStorage = parseHolidaysStorage(holidaysRaw);
     const eventsStorage = parseEventsStorage(eventsRaw);
+    const dddCountMode = await loadDddCountMode();
     const enabledTimers = timerRecords.allTimers.filter((timer) =>
       isTimerNotificationEnabled(timer.id, timerRecords.storage.notificationDisabledIds),
     );
@@ -218,7 +220,7 @@ async function runRescheduleAppNotifications(token: number): Promise<void> {
     const eventNotifications = groupEventNotifications(
       enabledTimers.map((timer) => ({
         timer: { id: timer.id, name: timer.name },
-        events: buildDisplayEvents(timer.startDate, timer.endDate, eventsStorage, now),
+        events: buildDisplayEvents(timer.startDate, timer.endDate, eventsStorage, now, dddCountMode),
       })),
     );
 
@@ -242,7 +244,7 @@ async function runRescheduleAppNotifications(token: number): Promise<void> {
     ]);
     const enlistment = parseStoredDate(enlistmentRaw);
     const demobilization = parseStoredDate(demobilizationRaw);
-    if (enlistment && demobilization && !stale()) {
+    if (FEATURES.showMedalsTab && enlistment && demobilization && !stale()) {
       const medalRequests = medalNotificationRequests(enlistment, demobilization, now);
       warnRejectedSchedules(
         'Медали',
@@ -256,6 +258,7 @@ async function runRescheduleAppNotifications(token: number): Promise<void> {
       const letterMarks = await getDiaryCalendarMarks().catch(() => ({
         personal: [],
         letter: [] as string[],
+        personalMoods: {},
       }));
       const letterRequests = letterReminderRequests(
         now,

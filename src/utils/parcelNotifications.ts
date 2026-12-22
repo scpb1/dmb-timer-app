@@ -1,3 +1,4 @@
+import { FEATURES } from '@/constants';
 import { CONFIG_KEYS } from '@/types/config';
 import { DEFAULT_PARCEL_SETTINGS, type ParcelsStorage } from '@/types/parcels';
 import { getConfig, setConfig } from '@/services/database';
@@ -66,6 +67,10 @@ export async function rescheduleParcelNotifications(): Promise<void> {
   try {
     await ensureAndroidChannel('parcels');
     await cancelParcelNotifications(api);
+
+    if (!FEATURES.showParcelsTab) {
+      return;
+    }
 
     const storage = await readStorage();
     const settings = storage.settings ?? DEFAULT_PARCEL_SETTINGS;

@@ -12,6 +12,7 @@ import { ThemeSwitch } from '@/components/common/ThemeSwitch';
 import { TimerTypeTilePicker } from '@/components/timer/TimerTypeTilePicker';
 import type { ColorTokens } from '@/theme';
 import {
+  DDD_COUNT_MODE_OPTIONS,
   timerSettingsShowPercentDecimals,
   timerTypeUsesProgressBarModes,
   type DotGridCellShape,
@@ -244,7 +245,7 @@ export function TimerSettingsDisplaySection({
           value={settings.dotGridCellShape}
           options={cellShapeOptions}
           onChange={(dotGridCellShape) => onUpdateSettings({ dotGridCellShape })}
-          equalWidth
+          wrap
         />
       ) : null}
 
@@ -322,29 +323,21 @@ export function TimerSettingsDisplaySection({
 
 export function TimerSettingsActionsSection({
   theme,
+  settings,
   exportDisabled,
   onExport,
   onDeleteAll,
+  onUpdateSettings,
 }: {
   theme: Theme;
+  settings: TimerSettings;
   exportDisabled: boolean;
   onExport: () => void;
   onDeleteAll: () => void;
+  onUpdateSettings: (patch: Partial<TimerSettings>) => void | Promise<void>;
 }) {
   return (
     <>
-      {FEATURES.widgets ? (
-        <View style={styles.widgetCard}>
-          <Text style={[styles.sectionLabel, { color: theme.text.secondary }]}>
-            Виджет на рабочий стол
-          </Text>
-          <Text style={[styles.widgetText, { color: theme.text.primary }]}>
-            Настраивается в «Ещё» → «Виджеты»: список видов, цвет или фото, затем кнопка
-            «На рабочий стол».
-          </Text>
-        </View>
-      ) : null}
-
       <View style={styles.exportBlock}>
         <Pressable
           style={[
@@ -354,10 +347,10 @@ export function TimerSettingsActionsSection({
           onPress={onExport}
           disabled={exportDisabled}
           accessibilityRole="button"
-          accessibilityLabel="Выгрузить плашку"
+          accessibilityLabel="Выгрузить таймер"
         >
           <Text style={[styles.exportButtonText, { color: theme.text.primary }]}>
-            Выгрузить плашку
+            Выгрузить таймер
           </Text>
         </Pressable>
         <Text style={[styles.exportHint, { color: theme.text.secondary }]}>
@@ -378,6 +371,32 @@ export function TimerSettingsActionsSection({
       >
         <Text style={styles.deleteAllLinkText}>Удалить все данные</Text>
       </Pressable>
+
+      <SettingsSegmented
+        label="Считать ддд"
+        value={settings.dddCountMode}
+        options={DDD_COUNT_MODE_OPTIONS}
+        onChange={(dddCountMode) => {
+          if (dddCountMode === settings.dddCountMode) {
+            return;
+          }
+          const label = dddCountMode === 'timer' ? 'по таймеру' : 'по календарю';
+          Alert.alert(
+            'Сменить режим ддд?',
+            `Считать ${label}. Пересчёт таймера и праздников может занять какое-то время`,
+            [
+              { text: 'Отмена', style: 'cancel' },
+              {
+                text: 'Сменить',
+                onPress: () => {
+                  void onUpdateSettings({ dddCountMode });
+                },
+              },
+            ],
+          );
+        }}
+        equalWidth
+      />
     </>
   );
 }

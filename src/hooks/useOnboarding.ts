@@ -3,8 +3,14 @@ import { Alert } from 'react-native';
 import { differenceInCalendarDays, addDays, isBefore, startOfDay } from 'date-fns';
 
 import { CONFIG_KEYS } from '@/types/config';
+import type { DddCountMode } from '@/types/timer';
+import { DEFAULT_TIMER_SETTINGS } from '@/types/timer';
 import type { OnboardingFormData, OnboardingStep, ThemeMode } from '@/types/onboarding';
 import { getConfig, setConfig } from '@/services/database';
+import {
+  getCachedTimerSettings,
+  rememberTimerSettings,
+} from '@/services/timerSettingsRepository';
 import { logger } from '@/utils/logger';
 import { applyAppNotificationsPreference } from '@/services/holidayNotifications';
 import { calculateServiceProgress } from '@/utils/timerCalculations';
@@ -58,6 +64,8 @@ interface UseOnboardingResult {
   setPartnerName: (name: string) => void;
   setEnlistmentDate: (date: Date) => void;
   setDemobilizationDate: (date: Date) => void;
+  dddCountMode: DddCountMode;
+  setDddCountMode: (mode: DddCountMode) => void;
   handleContinue: () => void;
   handleSkip: () => void;
   submitName: () => void;
@@ -87,6 +95,7 @@ export function useOnboarding({
   const [partnerName, setPartnerName] = useState('');
   const [enlistmentDate, setEnlistmentDate] = useState<Date | null>(null);
   const [demobilizationDate, setDemobilizationDate] = useState<Date | null>(null);
+  const [dddCountMode, setDddCountMode] = useState<DddCountMode>('calendar');
   const [reasonLineIndex, setReasonLineIndex] = useState(0);
   const [helpLineIndex, setHelpLineIndex] = useState(0);
   const [valueLineIndex, setValueLineIndex] = useState(0);
@@ -137,8 +146,13 @@ export function useOnboarding({
     await setConfig(CONFIG_KEYS.PROGRESS_PERCENT, String(progressPercent));
     await setConfig(CONFIG_KEYS.DAYS_PASSED, String(daysPassed));
     await setConfig(CONFIG_KEYS.DAYS_LEFT, String(daysLeft));
+    await setConfig(CONFIG_KEYS.DDD_COUNT_MODE, dddCountMode);
+    rememberTimerSettings({
+      ...(getCachedTimerSettings() ?? DEFAULT_TIMER_SETTINGS),
+      dddCountMode,
+    });
     await setConfig(CONFIG_KEYS.ONBOARDING_COMPLETED, 'true');
-  }, []);
+  }, [dddCountMode]);
 
   const resetReasons = useCallback(() => {
     setReasonLineIndex(0);
@@ -346,6 +360,8 @@ export function useOnboarding({
     setPartnerName,
     setEnlistmentDate,
     setDemobilizationDate,
+    dddCountMode,
+    setDddCountMode,
     handleContinue,
     handleSkip,
     submitName,

@@ -278,19 +278,17 @@ export const SERVICE_MEDALS: MedalDefinition[] = [
   },
 ];
 
-const PERCENT_MARKS: { ratio: number; label: string }[] = [
-  { ratio: 0.1, label: '10%' },
-  { ratio: 0.25, label: '25%' },
-  { ratio: 1 / 3, label: '33,3%' },
-  { ratio: 0.5, label: '50%' },
-  { ratio: 2 / 3, label: '66,7%' },
-  { ratio: 0.75, label: '75%' },
-  { ratio: 0.9, label: '90%' },
-  { ratio: 0.99, label: '99%' },
-];
+export interface RankStep {
+  id: string;
+  name: string;
+  at: Date;
+  reached: boolean;
+  isCurrent: boolean;
+}
 
 export interface RankView {
   /** null, пока служба не началась */
+  id: string | null;
   name: string;
   description: string;
   icon: string;
@@ -299,6 +297,7 @@ export interface RankView {
   segment: number;
   nextAt: Date | null;
   waiting: boolean;
+  ladder: RankStep[];
 }
 
 export interface TodayView {
@@ -342,7 +341,10 @@ export interface MedalView {
   earned: boolean;
 }
 
+export type UnitId = 'months' | 'weeks' | 'days' | 'hours' | 'minutes' | 'seconds';
+
 export interface UnitRow {
+  id: UnitId;
   label: string;
   passed: number;
   left: number;
@@ -352,13 +354,6 @@ export interface FunStat {
   icon: string;
   label: string;
   value: number;
-}
-
-export interface MilestoneView {
-  label: string;
-  at: Date;
-  reached: boolean;
-  isNext: boolean;
 }
 
 export interface ServicePicture {
@@ -379,7 +374,6 @@ export interface ServicePicture {
   nextMedal: MedalView | null;
   units: UnitRow[];
   fun: FunStat[];
-  milestones: MilestoneView[];
   quoteIndex: number;
 }
 
@@ -424,9 +418,21 @@ export function formatMeasure(value: number): string {
   }).format(value);
 }
 
+function rankLadder(ratio: number, phase: TimerPhase, start: Date, end: Date, currentId: string | null): RankStep[] {
+  const span = Math.max(0, end.getTime() - start.getTime());
+  return SERVICE_RANKS.map((rank) => ({
+    id: rank.id,
+    name: rank.name,
+    at: new Date(start.getTime() + span * rank.minRatio),
+    reached: phase !== 'before' && ratio + 1e-9 >= rank.minRatio,
+    isCurrent: currentId === rank.id,
+  }));
+}
+
 function rankView(ratio: number, phase: TimerPhase, start: Date, end: Date): RankView {
   if (phase === 'before') {
     return {
+      id: null,
       name: 'Ещё не началось',
       description: 'Звание появится в день призыва.',
       icon: 'clock-outline',
@@ -434,6 +440,7 @@ function rankView(ratio: number, phase: TimerPhase, start: Date, end: Date): Ran
       segment: 0,
       nextAt: start,
       waiting: true,
+      ladder: rankLadder(ratio, phase, start, end, null),
     };
   }
 
@@ -450,6 +457,7 @@ function rankView(ratio: number, phase: TimerPhase, start: Date, end: Date): Ran
     ? clamp01((ratio - current.minRatio) / (next.minRatio - current.minRatio))
     : 1;
   return {
+    id: current.id,
     name: current.name,
     description: current.description,
     icon: current.icon,
@@ -457,6 +465,7 @@ function rankView(ratio: number, phase: TimerPhase, start: Date, end: Date): Ran
     segment,
     nextAt: next ? new Date(start.getTime() + span * next.minRatio) : null,
     waiting: false,
+    ladder: rankLadder(ratio, phase, start, end, current.id),
   };
 }
 
@@ -603,35 +612,21 @@ function unitRows(start: Date, end: Date, now: Date, phase: TimerPhase): UnitRow
     phase === 'before' ? { months: 0, days: 0 } : calendarMonthParts(start, passedUntil);
   const leftMonths = phase === 'after' ? { months: 0, days: 0 } : calendarMonthParts(leftFrom, end);
 
-  const row = (label: string, passed: number, left: number): UnitRow => ({
+  const row = (id: UnitId, label: string, passed: number, left: number): UnitRow => ({
+    id,
     label,
     passed,
     left,
   });
 
   return [
-    row('Месяцев', passedMonths.months, leftMonths.months),
-    row('Недель', passedMs / (7 * DAY_MS), leftMs / (7 * DAY_MS)),
-    row('Дней', passedMs / DAY_MS, leftMs / DAY_MS),
-    row('Часов', passedMs / HOUR_MS, leftMs / HOUR_MS),
-    row('Минут', passedMs / MINUTE_MS, leftMs / MINUTE_MS),
-    row('Секунд', passedMs / 1000, leftMs / 1000),
+    row('months', 'Месяцев', passedMonths.months, leftMonths.months),
+    row('weeks', 'Недель', passedMs / (7 * DAY_MS), leftMs / (7 * DAY_MS)),
+    row('days', 'Дней', passedMs / DAY_MS, leftMs / DAY_MS),
+    row('hours', 'Часов', passedMs / HOUR_MS, leftMs / HOUR_MS),
+    row('minutes', 'Минут', passedMs / MINUTE_MS, leftMs / MINUTE_MS),
+    row('seconds', 'Секунд', passedMs / 1000, leftMs / 1000),
   ];
-}
-
-function milestones(start: Date, end: Date, now: Date): MilestoneView[] {
-  const span = end.getTime() - start.getTime();
-  const marks = PERCENT_MARKS.map((mark) => ({
-    label: mark.label,
-    at: new Date(start.getTime() + span * mark.ratio),
-    reached: start.getTime() + span * mark.ratio <= now.getTime(),
-    isNext: false,
-  }));
-  const nextIndex = marks.findIndex((mark) => !mark.reached);
-  if (nextIndex >= 0 && marks[nextIndex]) {
-    marks[nextIndex].isNext = true;
-  }
-  return marks;
 }
 
 /** Снимок срока для экранов ритуалов и листа «Служба». Даты — полуночи, как у таймера. */
@@ -680,7 +675,6 @@ export function buildServicePicture(enlistment: Date, demobilization: Date, now:
     nextMedal: medals.find((medal) => !medal.earned) ?? null,
     units: unitRows(start, end, now, phase),
     fun: phase === 'after' ? [] : funStats(funFrom, funTo),
-    milestones: milestones(start, end, now),
     quoteIndex: quoteIndexForDay(now),
   };
 }

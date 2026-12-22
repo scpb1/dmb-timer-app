@@ -6,6 +6,7 @@ import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import type { TimerSettings } from '@/types/timer';
 import { getConfig, setConfig } from '@/services/database';
+import { loadDddCountMode } from '@/services/timerSettingsRepository';
 import {
   buildDisplayEvents,
   formatEventDate,
@@ -63,11 +64,19 @@ interface UpcomingCache {
 
 let upcomingCache: UpcomingCache | null = null;
 let upcomingInflight: Promise<UpcomingCache> | null = null;
+let upcomingEpoch = 0;
 
 registerMemoryCacheReset(() => {
+  upcomingEpoch += 1;
   upcomingCache = null;
   upcomingInflight = null;
 });
+
+export function invalidateTimerUpcomingCache(): void {
+  upcomingEpoch += 1;
+  upcomingCache = null;
+  upcomingInflight = null;
+}
 
 async function fetchUpcomingData(): Promise<UpcomingCache> {
   try {
@@ -101,7 +110,13 @@ async function fetchUpcomingData(): Promise<UpcomingCache> {
     }
 
     return {
-      events: buildDisplayEvents(range.start, range.end, eventsStorage, now),
+      events: buildDisplayEvents(
+        range.start,
+        range.end,
+        eventsStorage,
+        now,
+        await loadDddCountMode(),
+      ),
       holidays: buildDisplayHolidays(parseHolidaysStorage(holidaysRaw), now, range),
       defaultListEventIds: getDefaultEventListIds(eventsStorage, range.start, range.end),
     };
@@ -112,14 +127,19 @@ async function fetchUpcomingData(): Promise<UpcomingCache> {
 }
 
 function loadUpcomingData(): Promise<UpcomingCache> {
+  const epoch = upcomingEpoch;
   if (!upcomingInflight) {
     upcomingInflight = fetchUpcomingData()
       .then((data) => {
-        upcomingCache = data;
+        if (epoch === upcomingEpoch) {
+          upcomingCache = data;
+        }
         return data;
       })
       .finally(() => {
-        upcomingInflight = null;
+        if (epoch === upcomingEpoch) {
+          upcomingInflight = null;
+        }
       });
   }
   return upcomingInflight;
@@ -131,7 +151,7 @@ export function prefetchTimerUpcoming(): void {
 }
 
 export function useTimerUpcoming(
-  settings: Pick<TimerSettings, 'timerUpcomingPreview' | 'timerUpcomingPinnedRef'>,
+  settings: Pick<TimerSettings, 'timerUpcomingPreview' | 'timerUpcomingPinnedRef' | 'dddCountMode'>,
 ): UseTimerUpcomingResult {
   const [events, setEvents] = useState<DisplayEvent[]>(() => upcomingCache?.events ?? []);
   const [holidays, setHolidays] = useState<DisplayHoliday[]>(() => upcomingCache?.holidays ?? []);
@@ -162,7 +182,7 @@ export function useTimerUpcoming(
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [settings.dddCountMode]);
 
   const pinOptions = useMemo(() => {
     return mergeTimerUpcomingItems(events, holidays)

@@ -4,7 +4,12 @@ import * as Crypto from 'expo-crypto';
 import { addDays, format, formatISO, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
-import { SANDBOX_MEDIA_DIRECTORY } from '@/constants/mediaDirectories';
+import {
+  CALL_AUDIO_SANDBOX_DIRECTORY,
+  DIARY_SANDBOX_MEDIA_DIRECTORY,
+  MEETING_MEDIA_SANDBOX_DIRECTORY,
+  SANDBOX_MEDIA_DIRECTORY,
+} from '@/constants/mediaDirectories';
 import { CONFIG_KEYS } from '@/types/config';
 import {
   DEFAULT_DIARY_TEXT_STYLE,
@@ -14,10 +19,10 @@ import {
 } from '@/types/diary';
 import type { CallEntry, MeetingEntry, TrackerMood } from '@/types/trackers';
 import { SEED_LETTER_THEMES } from '@/data/letterThemes';
-import { createDiaryId, serializeDiaryDocument } from '@/utils/diaryContent';
+import { createDiaryId, diaryListPreview, serializeDiaryDocument } from '@/utils/diaryContent';
 import { logger } from '@/utils/logger';
 
-export const SANDBOX_SEED_VERSION = '2';
+export const SANDBOX_SEED_VERSION = '3';
 
 const LETTER_COUNT = 365;
 const MOODS: TrackerMood[] = [
@@ -103,7 +108,7 @@ function buildLetterDocument(
   const blocks: DiaryBlock[] = [
     paragraph([
       { text: 'День ', style: { fontSize: 16 } },
-      { text: String(index + 1), style: { bold: true, fontSize: 16, color } },
+      { text: String(index + 1), style: { fontId: 'taylor-sans-bold', fontSize: 16, color } },
       { text: ' · ', style: { fontSize: 16 } },
       { text: dateLabel, style: { italic: true, fontSize: 16 } },
     ]),
@@ -119,7 +124,7 @@ function buildLetterDocument(
       paragraph([
         {
           text: 'Я тебя жду.',
-          style: { bold: true, underline: true, fontSize: 22, color: '#8B3A3A' },
+          style: { fontId: 'taylor-sans-bold', underline: true, fontSize: 22, color: '#8B3A3A' },
         },
       ]),
     );
@@ -162,8 +167,32 @@ export async function ensureSandboxSeeded(db: SQLiteDatabase): Promise<void> {
   await seedSandbox(db);
 }
 
+async function clearSandboxDirectory(relative: string, errorLabel: string): Promise<void> {
+  const base = FileSystem.documentDirectory;
+  if (!base) {
+    return;
+  }
+
+  const dir = `${base}${relative}`;
+  try {
+    const info = await FileSystem.getInfoAsync(dir);
+    if (info.exists) {
+      await FileSystem.deleteAsync(dir, { idempotent: true });
+    }
+  } catch (error) {
+    logger.error(errorLabel, error);
+  }
+}
+
+async function clearSandboxDiaryPhotos(): Promise<void> {
+  await clearSandboxDirectory(DIARY_SANDBOX_MEDIA_DIRECTORY, 'Не удалось очистить фото тестового дневника');
+  await clearSandboxDirectory(CALL_AUDIO_SANDBOX_DIRECTORY, 'Не удалось очистить аудио тестовых звонков');
+  await clearSandboxDirectory(MEETING_MEDIA_SANDBOX_DIRECTORY, 'Не удалось очистить медиа тестовых встреч');
+}
+
 export async function reseedSandbox(db: SQLiteDatabase): Promise<void> {
   await ensureSwatchFile();
+  await clearSandboxDiaryPhotos();
   await db.runAsync('DELETE FROM diary_entries');
   await db.runAsync('DELETE FROM config WHERE key != ?', ['letter_themes_seed_version']);
   await seedSandbox(db);
@@ -185,20 +214,32 @@ async function seedSandbox(db: SQLiteDatabase): Promise<void> {
       const theme = SEED_LETTER_THEMES[index % SEED_LETTER_THEMES.length];
       const dateLabel = format(date, 'd MMMM yyyy', { locale: ru });
       const letterDoc = buildLetterDocument(index, dateLabel, theme.title, photoUri);
+      const letterSealed = index < LETTER_COUNT - 3 ? 1 : 0;
 
       await db.runAsync(
         `INSERT OR REPLACE INTO diary_entries
-          (id, kind, entry_date, theme_id, content_json, has_content, updated_at)
-         VALUES (?, 'letter', ?, ?, ?, 1, ?)`,
-        [Crypto.randomUUID(), dateKey, theme.id, serializeDiaryDocument(letterDoc), nowIso],
+          (id, kind, entry_date, theme_id, content_json, has_content, tags_json, moods_json, sealed, preview_text, preview_ready, updated_at)
+         VALUES (?, 'letter', ?, ?, ?, 1, '[]', '[]', ?, '', 1, ?)`,
+        [Crypto.randomUUID(), dateKey, theme.id, serializeDiaryDocument(letterDoc), letterSealed, nowIso],
       );
 
       if (index % 2 === 0) {
+        const tags = JSON.stringify(index % 4 === 0 ? ['служба', 'ожидание'] : ['день']);
+        const moods = JSON.stringify([MOODS[index % MOODS.length]]);
+        const personalDoc = buildPersonalDocument(index);
         await db.runAsync(
           `INSERT OR REPLACE INTO diary_entries
-            (id, kind, entry_date, theme_id, content_json, has_content, updated_at)
-           VALUES (?, 'personal', ?, NULL, ?, 1, ?)`,
-          [Crypto.randomUUID(), dateKey, serializeDiaryDocument(buildPersonalDocument(index)), nowIso],
+            (id, kind, entry_date, theme_id, content_json, has_content, tags_json, moods_json, sealed, preview_text, preview_ready, updated_at)
+           VALUES (?, 'personal', ?, NULL, ?, 1, ?, ?, 0, ?, 1, ?)`,
+          [
+            Crypto.randomUUID(),
+            dateKey,
+            serializeDiaryDocument(personalDoc),
+            tags,
+            moods,
+            diaryListPreview(personalDoc),
+            nowIso,
+          ],
         );
       }
 

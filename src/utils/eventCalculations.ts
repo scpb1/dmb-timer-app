@@ -19,6 +19,7 @@ import {
   dppMilestoneEventId,
   PREDEFINED_EVENT_IDS,
 } from '@/types/events';
+import type { DddCountMode } from '@/types/timer';
 import { SPLIT_STAR_ICON_ID, migrateStoredIconName } from '@/utils/eventGlyphs';
 import { formatCount } from '@/utils/inflection';
 
@@ -47,6 +48,31 @@ export function compareEventsChronologically(
   return aName.localeCompare(bName, 'ru');
 }
 
+const CALENDAR_FIXED_DDD_IDS = new Set<string>([
+  PREDEFINED_EVENT_IDS.TRAFFIC_RED,
+  PREDEFINED_EVENT_IDS.TRAFFIC_YELLOW,
+  PREDEFINED_EVENT_IDS.TRAFFIC_GREEN,
+]);
+
+/**
+ * Дата вехи «N ддд».
+ * По календарю это N дней до полуночи дембеля, по таймеру на сутки раньше:
+ * в полдень этого дня остаётся ровно N полных суток.
+ * Светофор и сам дембель (0) не сдвигаются.
+ */
+export function dddMilestoneDate(
+  demobilization: Date,
+  daysLeft: number,
+  mode: DddCountMode = 'calendar',
+  eventId?: string,
+): Date {
+  const demob = startOfDay(demobilization);
+  const days = Math.max(0, Math.trunc(daysLeft));
+  const timerShift =
+    mode === 'timer' && days > 0 && !(eventId && CALENDAR_FIXED_DDD_IDS.has(eventId)) ? 1 : 0;
+  return addDays(demob, -(days + timerShift));
+}
+
 interface PredefinedTemplate {
   id: string;
   defaultName: string;
@@ -60,6 +86,7 @@ interface PredefinedTemplate {
 function generatePredefinedTemplates(
   enlistment: Date,
   demobilization: Date,
+  dddCountMode: DddCountMode = 'calendar',
 ): PredefinedTemplate[] {
   const enlist = startOfDay(enlistment);
   const demob = startOfDay(demobilization);
@@ -103,7 +130,7 @@ function generatePredefinedTemplates(
     events.push({
       id: dddMilestoneEventId(daysLeft),
       defaultName: `${daysLeft} ддд`,
-      date: addDays(demob, -daysLeft),
+      date: dddMilestoneDate(demob, daysLeft, dddCountMode, dddMilestoneEventId(daysLeft)),
       dateFormat: 'ddd',
       dddValue: daysLeft,
     });
@@ -130,7 +157,7 @@ function generatePredefinedTemplates(
     events.push({
       id: PREDEFINED_EVENT_IDS.QUARTER_REMAINING,
       defaultName: 'Прошло 3/4 службы',
-      date: addDays(demob, -quarterDays),
+      date: dddMilestoneDate(demob, quarterDays, dddCountMode, PREDEFINED_EVENT_IDS.QUARTER_REMAINING),
       dateFormat: 'ddd',
       dddValue: quarterDays,
     });
@@ -148,7 +175,7 @@ function generatePredefinedTemplates(
     events.push({
       id: PREDEFINED_EVENT_IDS.THIRD_REMAINING,
       defaultName: 'Прошло 2/3 службы',
-      date: addDays(demob, -thirdDays),
+      date: dddMilestoneDate(demob, thirdDays, dddCountMode, PREDEFINED_EVENT_IDS.THIRD_REMAINING),
       dateFormat: 'ddd',
       dddValue: thirdDays,
     });
@@ -164,7 +191,7 @@ function generatePredefinedTemplates(
     events.push({
       id: item.id,
       defaultName: item.name,
-      date: addDays(demob, -item.daysLeft),
+      date: dddMilestoneDate(demob, item.daysLeft, dddCountMode, item.id),
       dateFormat: 'ddd',
       dddValue: item.daysLeft,
     });
@@ -173,7 +200,7 @@ function generatePredefinedTemplates(
   events.push({
     id: PREDEFINED_EVENT_IDS.DEMOBILIZATION,
     defaultName: 'Дембель',
-    date: demob,
+    date: dddMilestoneDate(demob, 0, dddCountMode, PREDEFINED_EVENT_IDS.DEMOBILIZATION),
     dateFormat: 'ddd',
     dddValue: 0,
   });
@@ -358,6 +385,8 @@ export function resolveEventDate(
   dppValue?: number,
   dateValue?: string,
   percentValue?: number,
+  dddCountMode: DddCountMode = 'calendar',
+  eventId?: string,
 ): Date | null {
   const enlist = startOfDay(enlistment);
   const demob = startOfDay(demobilization);
@@ -367,7 +396,7 @@ export function resolveEventDate(
   }
 
   if (dateFormat === 'ddd' && dddValue !== undefined && Number.isFinite(dddValue)) {
-    return addDays(demob, -dddValue);
+    return dddMilestoneDate(demob, dddValue, dddCountMode, eventId);
   }
 
   if (dateFormat === 'dpp' && dppValue !== undefined && Number.isFinite(dppValue)) {
@@ -391,6 +420,7 @@ function applyOverride(
   override: EventOverride | undefined,
   enlistment: Date,
   demobilization: Date,
+  dddCountMode: DddCountMode,
 ): DisplayEvent {
   const dateFormat = override?.dateFormat ?? template.dateFormat;
   const dddValue = override?.dddValue ?? template.dddValue;
@@ -414,6 +444,8 @@ function applyOverride(
       dppValue,
       dateValue,
       percentValue,
+      dddCountMode,
+      template.id,
     );
     if (resolved) {
       date = resolved;
@@ -443,6 +475,7 @@ function customRecordToDisplay(
   record: CustomEventRecord,
   enlistment: Date,
   demobilization: Date,
+  dddCountMode: DddCountMode,
 ): DisplayEvent | null {
   const date = resolveEventDate(
     enlistment,
@@ -452,6 +485,8 @@ function customRecordToDisplay(
     record.dppValue,
     record.dateValue,
     record.percentValue,
+    dddCountMode,
+    record.id,
   );
 
   if (!date) {
@@ -481,20 +516,27 @@ export function buildDisplayEvents(
   demobilization: Date,
   storage: EventsStorage,
   now: Date = new Date(),
+  dddCountMode: DddCountMode = 'calendar',
 ): DisplayEvent[] {
   const today = startOfDay(now);
   const deletedSet = new Set(storage.deletedIds);
-  const templates = generatePredefinedTemplates(enlistment, demobilization);
+  const templates = generatePredefinedTemplates(enlistment, demobilization, dddCountMode);
 
   const predefined = templates
     .filter((template) => !deletedSet.has(template.id))
     .map((template) =>
-      applyOverride(template, storage.overrides[template.id], enlistment, demobilization),
+      applyOverride(
+        template,
+        storage.overrides[template.id],
+        enlistment,
+        demobilization,
+        dddCountMode,
+      ),
     );
 
   const custom = storage.customEvents
     .filter((record) => !deletedSet.has(record.id))
-    .map((record) => customRecordToDisplay(record, enlistment, demobilization))
+    .map((record) => customRecordToDisplay(record, enlistment, demobilization, dddCountMode))
     .filter((event): event is DisplayEvent => event !== null);
 
   return [...predefined, ...custom]

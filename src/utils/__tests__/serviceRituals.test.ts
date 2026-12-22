@@ -28,6 +28,16 @@ describe('serviceRituals', () => {
     const picture = buildServicePicture(start, end, new Date(2026, 6, 3, 12));
 
     expect(picture.rank.name).toBe('Черпак');
+    expect(picture.rank.id).toBe('ladle');
+    expect(picture.rank.ladder.map((step) => step.id)).toEqual([
+      'smell',
+      'spirit',
+      'elephant',
+      'ladle',
+      'elder',
+      'dmb',
+    ]);
+    expect(picture.rank.ladder.find((step) => step.isCurrent)?.name).toBe('Черпак');
     expect(picture.centimeter.status).toBe('waiting');
     expect(picture.centimeter.size).toBe(CENTIMETER_DAYS);
     expect(picture.pack.status).toBe('waiting');

@@ -33,6 +33,7 @@ import {
 } from '@/services/timerSettingsRepository';
 import { parseStoredDate } from '@/utils/storedDate';
 import { rescheduleAppNotifications } from '@/services/holidayNotifications';
+import { invalidateTimerUpcomingCache } from '@/hooks/useTimerUpcoming';
 import { clampBackgroundFocus } from '@/utils/coverImageFrame';
 import { clampBackgroundDim, setTimerPhotoBackgroundActive } from '@/utils/timerBackground';
 import {
@@ -97,6 +98,7 @@ function computeTimerState(
     settings.percentDecimalPlaces,
     settings.centerDisplay,
     labels,
+    { dddCountMode: settings.dddCountMode },
   );
   const { passed, remaining } = getServiceTimeBreakdowns(
     activeTimer.startDate,
@@ -202,6 +204,7 @@ function timerViewSignature(
   }
   return [
     settings.timerType,
+    settings.dddCountMode,
     mode,
     settings.centerDisplay,
     settings.percentDecimalPlaces,
@@ -478,6 +481,10 @@ export function useServiceTimer(options?: UseServiceTimerOptions): UseServiceTim
     };
     settingsRef.current = nextSettings;
     rememberTimerSettings(nextSettings);
+    if (prevSettings.dddCountMode !== nextSettings.dddCountMode) {
+      invalidateTimerUpcomingCache();
+      void rescheduleAppNotifications();
+    }
     setTimerPhotoBackgroundActive(Boolean(nextSettings.backgroundImageUri));
 
     setState((prev) => {

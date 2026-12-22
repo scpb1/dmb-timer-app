@@ -1,11 +1,16 @@
 import type { ContextMenuAnchor, ContextMenuItem } from '@/components/common/ContextMenu';
+import { FEATURES } from '@/constants';
 import {
+  DOT_GRID_CELL_SHAPE_OPTIONS,
+  MILESTONES_LAYOUT_LABELS,
   STAT_CARD_MODE_LABELS,
   TIMER_TYPE_LABELS,
   TIMER_UPCOMING_PREVIEW_LABELS,
   defaultProgressBarModeForTimerType,
   getProgressBarModeOptions,
   normalizeProgressBarMode,
+  type DotGridCellShape,
+  type MilestonesLayout,
   type ProgressBarMode,
   type StatCardMode,
   type TimerSettings,
@@ -17,7 +22,14 @@ export const TIMER_TYPE_ORDER: TimerType[] = ['circular', 'linear', 'frame', 'do
 export const STAT_CARD_MODE_ORDER: StatCardMode[] = ['days', 'weeks', 'months'];
 export const UPCOMING_PREVIEW_ORDER: TimerUpcomingPreviewMode[] = ['off', 'nearest', 'pinned'];
 
-export type TimerContextMenuKind = 'timerType' | 'progress' | 'statCard' | 'upcoming' | 'pinned';
+export type TimerContextMenuKind =
+  | 'timerType'
+  | 'progress'
+  | 'statCard'
+  | 'upcoming'
+  | 'pinned'
+  | 'dotGridShape'
+  | 'milestonesLayout';
 
 export interface HomeContextMenuModel {
   scrollable: boolean;
@@ -30,6 +42,8 @@ interface HomeMenuSettings {
   statCardMode: StatCardMode;
   timerUpcomingPreview: TimerUpcomingPreviewMode;
   timerUpcomingPinnedRef: string | null;
+  dotGridCellShape: DotGridCellShape;
+  milestonesLayout: MilestonesLayout;
 }
 
 interface PinOption {
@@ -47,6 +61,24 @@ function menuItems(
     label: labelFor(value),
     selected: selected(value),
   }));
+}
+
+function milestonesLayoutOptions(): { value: MilestonesLayout; label: string }[] {
+  const options: { value: MilestonesLayout; label: string }[] = [
+    { value: 'spine', label: MILESTONES_LAYOUT_LABELS.spine },
+    { value: 'checklist', label: MILESTONES_LAYOUT_LABELS.checklist },
+  ];
+  if (FEATURES.milestonesChipsLayout) {
+    options.push({ value: 'chips', label: MILESTONES_LAYOUT_LABELS.chips });
+  }
+  return options;
+}
+
+function visibleMilestonesLayout(layout: MilestonesLayout): MilestonesLayout {
+  if (layout === 'chips' && !FEATURES.milestonesChipsLayout) {
+    return 'spine';
+  }
+  return layout;
 }
 
 export function buildHomeContextMenu(
@@ -95,6 +127,28 @@ export function buildHomeContextMenu(
       ),
     };
   }
+  if (kind === 'dotGridShape') {
+    return {
+      scrollable: false,
+      items: DOT_GRID_CELL_SHAPE_OPTIONS.map((option) => ({
+        id: option.value,
+        mark: option.mark,
+        label: option.label,
+        selected: option.value === settings.dotGridCellShape,
+      })),
+    };
+  }
+  if (kind === 'milestonesLayout') {
+    const selected = visibleMilestonesLayout(settings.milestonesLayout);
+    return {
+      scrollable: false,
+      items: milestonesLayoutOptions().map((option) => ({
+        id: option.value,
+        label: option.label,
+        selected: option.value === selected,
+      })),
+    };
+  }
   return {
     scrollable: true,
     items: pinOptions.map((option) => ({
@@ -110,7 +164,25 @@ export function buildHomeContextMenu(
 export type HomeContextMenuResult =
   | { type: 'close' }
   | { type: 'update'; patch: Partial<TimerSettings> }
-  | { type: 'open-pinned'; patch: Partial<TimerSettings>; anchor: ContextMenuAnchor };
+  | {
+      type: 'open-menu';
+      kind: TimerContextMenuKind;
+      patch: Partial<TimerSettings>;
+      anchor: ContextMenuAnchor;
+    };
+
+function timerTypePatch(timerType: TimerType, currentTimerType: TimerType): Partial<TimerSettings> {
+  const patch: Partial<TimerSettings> = { timerType };
+  const keepsCurrentProgress =
+    timerType === currentTimerType && (timerType === 'dotGrid' || timerType === 'milestones');
+  if (!keepsCurrentProgress) {
+    patch.progressBarMode = normalizeProgressBarMode(
+      timerType,
+      defaultProgressBarModeForTimerType(timerType),
+    );
+  }
+  return patch;
+}
 
 export function resolveHomeContextMenuSelection(
   kind: TimerContextMenuKind,
@@ -118,19 +190,18 @@ export function resolveHomeContextMenuSelection(
   anchor: ContextMenuAnchor,
   pinOptions: PinOption[],
   pinnedRef: string | null,
+  currentTimerType: TimerType,
 ): HomeContextMenuResult {
   if (kind === 'timerType') {
     const timerType = id as TimerType;
-    return {
-      type: 'update',
-      patch: {
-        timerType,
-        progressBarMode: normalizeProgressBarMode(
-          timerType,
-          defaultProgressBarModeForTimerType(timerType),
-        ),
-      },
-    };
+    const patch = timerTypePatch(timerType, currentTimerType);
+    if (timerType === 'dotGrid') {
+      return { type: 'open-menu', kind: 'dotGridShape', patch, anchor };
+    }
+    if (timerType === 'milestones') {
+      return { type: 'open-menu', kind: 'milestonesLayout', patch, anchor };
+    }
+    return { type: 'update', patch };
   }
   if (kind === 'progress') {
     return { type: 'update', patch: { progressBarMode: id as ProgressBarMode } };
@@ -146,13 +217,20 @@ export function resolveHomeContextMenuSelection(
       return { type: 'close' };
     }
     return {
-      type: 'open-pinned',
+      type: 'open-menu',
+      kind: 'pinned',
       anchor,
       patch: {
         timerUpcomingPreview: 'pinned',
         timerUpcomingPinnedRef: pinnedRef ?? pinOptions[0]?.value ?? null,
       },
     };
+  }
+  if (kind === 'dotGridShape') {
+    return { type: 'update', patch: { dotGridCellShape: id as DotGridCellShape } };
+  }
+  if (kind === 'milestonesLayout') {
+    return { type: 'update', patch: { milestonesLayout: id as MilestonesLayout } };
   }
   return {
     type: 'update',

@@ -8,6 +8,7 @@ import { SegmentedCircularProgress } from '@/components/timer/SegmentedCircularP
 import { SegmentedLinearProgress } from '@/components/timer/SegmentedLinearProgress';
 import { TimerDotGridDisplay } from '@/components/timer/TimerDotGridDisplay';
 import { TimerMilestonesTimelineDisplay } from '@/components/timer/TimerMilestonesTimelineDisplay';
+import { FEATURES } from '@/constants';
 import type { ColorTokens } from '@/theme';
 import { timerTypeUsesProgressBarModes, type ActiveTimer, type TimerSettings } from '@/types/timer';
 import type { EventGlyph } from '@/utils/eventGlyphs';
@@ -30,7 +31,12 @@ type StageStyles = {
   serviceActions: StyleProp<ViewStyle>;
 };
 
-type FrameDisplay = { primaryValue: string; unitLabel: string; allowCenterToggle: boolean };
+type FrameDisplay = {
+  primaryValue: string;
+  unitLabel: string;
+  allowCenterToggle: boolean;
+  primaryValueFont?: 'display' | 'text';
+};
 
 export function HomeTimerStage({
   styles,
@@ -105,6 +111,7 @@ export function HomeTimerStage({
   const progressPress = timerTypeUsesProgressBarModes(settings.timerType)
     ? onProgressModePress
     : undefined;
+  const serviceButton = FEATURES.showServiceButton ? serviceSlot : null;
 
   return (
     <ScrollView
@@ -122,6 +129,7 @@ export function HomeTimerStage({
           segmentCount={segmentCount}
           filledCount={filledCount}
           primaryValue={centerDisplay.primaryValue}
+          primaryValueFont={centerDisplay.primaryValueFont}
           secondaryValue={centerDisplay.secondaryValue}
           unitLabel={centerDisplay.unitLabel}
           progressBarMode={settings.progressBarMode}
@@ -158,6 +166,7 @@ export function HomeTimerStage({
           decimalPlaces={settings.percentDecimalPlaces}
           timerKind={activeTimer.kind}
           cellShape={settings.dotGridCellShape}
+          dddCountMode={settings.dddCountMode}
           photoBackground={hasPhotoBackground}
           upcomingHeadline={vizUpcomingHeadline}
           centerDisplay={settings.centerDisplay}
@@ -182,6 +191,7 @@ export function HomeTimerStage({
           holidays={holidays}
           defaultListEventIds={defaultListEventIds}
           layout={settings.milestonesLayout}
+          dddCountMode={settings.dddCountMode}
           onDownloadArmyChecklist={
             settings.milestonesLayout === 'checklist' ? onDownloadArmyChecklist : undefined
           }
@@ -197,6 +207,7 @@ export function HomeTimerStage({
         <FramedTimerDisplay
           key={activeTimer?.id ?? 'frame'}
           primaryValue={frameDisplay.primaryValue}
+          primaryValueFont={frameDisplay.primaryValueFont}
           unitLabel={frameDisplay.unitLabel}
           upcoming={frameUpcoming}
           glyph={frameUpcomingGlyph}
@@ -213,9 +224,9 @@ export function HomeTimerStage({
 
       {belowTimer}
 
-      {serviceSlot || showServiceSummaryButton ? (
+      {serviceButton || showServiceSummaryButton ? (
         <View style={styles.serviceActions}>
-          {serviceSlot}
+          {serviceButton}
           {showServiceSummaryButton ? (
             <Pressable
               style={[styles.summaryButton, hasPhotoBackground && styles.summaryButtonPhoto]}

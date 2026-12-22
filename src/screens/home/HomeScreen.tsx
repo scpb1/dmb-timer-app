@@ -56,7 +56,6 @@ import {
   type TimerContextMenuKind,
 } from '@/screens/home/homeContextMenu';
 import { ServiceFiguresSheet } from '@/components/rituals/ServiceFiguresSheet';
-import { openRitualTab } from '@/navigation/ritualTabBridge';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import { getBackgroundScrimColor } from '@/utils/timerBackground';
@@ -144,11 +143,15 @@ export function HomeScreen({ navigation }: Props) {
         statCardMode,
         timerUpcomingPreview: settings.timerUpcomingPreview,
         timerUpcomingPinnedRef: settings.timerUpcomingPinnedRef ?? null,
+        dotGridCellShape: settings.dotGridCellShape,
+        milestonesLayout: settings.milestonesLayout,
       },
       timerUpcoming.pinOptions,
     );
   }, [
     contextMenu,
+    settings.dotGridCellShape,
+    settings.milestonesLayout,
     settings.progressBarMode,
     settings.timerType,
     settings.timerUpcomingPinnedRef,
@@ -167,14 +170,15 @@ export function HomeScreen({ navigation }: Props) {
       contextMenu.anchor,
       timerUpcoming.pinOptions,
       settings.timerUpcomingPinnedRef,
+      settings.timerType,
     );
     if (result.type === 'close') {
       closeContextMenu();
       return;
     }
     void updateSettings(result.patch);
-    if (result.type === 'open-pinned') {
-      setContextMenu({ kind: 'pinned', anchor: result.anchor });
+    if (result.type === 'open-menu') {
+      setContextMenu({ kind: result.kind, anchor: result.anchor });
       return;
     }
     closeContextMenu();
@@ -336,6 +340,7 @@ export function HomeScreen({ navigation }: Props) {
           settings.percentDecimalPlaces,
           settings.centerDisplay,
           activeTimer ? getCenterDisplayLabels(activeTimer.kind) : undefined,
+          { dddCountMode: settings.dddCountMode },
         )
       : null;
 
@@ -345,6 +350,7 @@ export function HomeScreen({ navigation }: Props) {
           progress,
           settings.centerDisplay,
           getCenterDisplayLabels(activeTimer.kind),
+          { dddCountMode: settings.dddCountMode },
         )
       : null;
 
@@ -533,7 +539,7 @@ export function HomeScreen({ navigation }: Props) {
           foregroundColor={foregroundColor}
           belowTimer={upcomingAndStatCards}
           serviceSlot={
-            enlistmentDate && demobilizationDate ? (
+            FEATURES.showServiceButton && enlistmentDate && demobilizationDate ? (
               <Pressable
                 style={[styles.summaryButton, hasPhotoBackground && styles.summaryButtonPhoto]}
                 onPress={() => setServiceSheetVisible(true)}
@@ -619,24 +625,12 @@ export function HomeScreen({ navigation }: Props) {
         timelineDefaultListEventIds={timerUpcoming.defaultListEventIds}
         timelineUpcoming={timerUpcoming.item}
       />
-      {enlistmentDate && demobilizationDate ? (
+      {FEATURES.showServiceButton && enlistmentDate && demobilizationDate ? (
         <ServiceFiguresSheet
           visible={serviceSheetVisible}
           enlistment={enlistmentDate}
           demobilization={demobilizationDate}
           onClose={() => setServiceSheetVisible(false)}
-          onOpenCentimeter={() => {
-            setServiceSheetVisible(false);
-            openRitualTab('Centimeter');
-          }}
-          onOpenPack={() => {
-            setServiceSheetVisible(false);
-            openRitualTab('Pack');
-          }}
-          onOpenMedals={() => {
-            setServiceSheetVisible(false);
-            openRitualTab('Medals');
-          }}
         />
       ) : null}
       {contextMenu && contextMenuModel ? (
@@ -695,6 +689,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: 88,
+    // Иконка 26 в кнопке 44: левый край шестерёнки = край заголовка ScreenHeader.
+    marginLeft: -9,
     zIndex: 3,
   },
   topBarSideRight: {

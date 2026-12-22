@@ -19,6 +19,7 @@ export const timerSettingsStyles = StyleSheet.create({
   },
   vScrollRail: {
     pointerEvents: 'none',
+    right: 11,
   },
   scrollContent: {
     paddingHorizontal: layout.screenPadding,
@@ -127,19 +128,6 @@ export const timerSettingsStyles = StyleSheet.create({
   saveButtonText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-  },
-  widgetCard: {
-    marginTop: 24,
-    padding: 16,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
-  },
-  widgetText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    lineHeight: 20,
   },
   exportBlock: {
     marginTop: 28,

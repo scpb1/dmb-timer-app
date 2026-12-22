@@ -1,7 +1,10 @@
 import { CONFIG_KEYS } from '@/types/config';
 import {
   DEFAULT_TIMER_SETTINGS,
+  DOT_GRID_CELL_SHAPES,
+  normalizeDddCountMode,
   normalizeProgressBarMode,
+  type DddCountMode,
   type ProgressBarMode,
   type StatCardMode,
   type TimerCenterDisplay,
@@ -9,7 +12,7 @@ import {
   type TimerType,
   type TimerUpcomingPreviewMode,
 } from '@/types/timer';
-import { getConfigs, setConfig } from '@/services/database';
+import { getConfig, getConfigs, setConfig } from '@/services/database';
 import { registerMemoryCacheReset } from '@/services/memoryCaches';
 import { markTimerSnapshotDirty, TIMER_SETTINGS_KEYS } from '@/services/timerSnapshot';
 import { clampBackgroundFocus, formatBackgroundFocus } from '@/utils/coverImageFrame';
@@ -62,11 +65,12 @@ export function parseTimerSettings(
   photoUpcomingCardBorder: string | null,
   dotGridCellShape: string | null,
   milestonesLayout: string | null,
+  dddCountMode: string | null = null,
 ): TimerSettings {
   const validModes: ProgressBarMode[] = ['percent', 'days', 'weeks', 'months'];
   const validStatCardModes: StatCardMode[] = ['days', 'weeks', 'months'];
   const validTypes: TimerType[] = ['circular', 'linear', 'frame', 'dotGrid', 'milestones'];
-  const validDotGridShapes = ['circle', 'heart'] as const;
+  const validDotGridShapes = DOT_GRID_CELL_SHAPES;
   const validMilestonesLayouts = ['spine', 'chips', 'checklist'] as const;
   const validCenterDisplays: TimerCenterDisplay[] = ['remaining', 'elapsed'];
   const validUpcomingModes: TimerUpcomingPreviewMode[] = ['off', 'nearest', 'pinned'];
@@ -146,6 +150,7 @@ export function parseTimerSettings(
       validMilestonesLayouts.includes(milestonesLayout as (typeof validMilestonesLayouts)[number])
         ? (milestonesLayout as TimerSettings['milestonesLayout'])
         : DEFAULT_TIMER_SETTINGS.milestonesLayout,
+    dddCountMode: normalizeDddCountMode(dddCountMode),
   };
 }
 
@@ -169,7 +174,17 @@ export function timerSettingsFromConfig(
     read(CONFIG_KEYS.TIMER_PHOTO_UPCOMING_BORDER),
     read(CONFIG_KEYS.DOT_GRID_CELL_SHAPE),
     read(CONFIG_KEYS.MILESTONES_LAYOUT),
+    read(CONFIG_KEYS.DDD_COUNT_MODE),
   );
+}
+
+export async function loadDddCountMode(): Promise<DddCountMode> {
+  const cached = getCachedTimerSettings();
+  if (cached) {
+    return cached.dddCountMode;
+  }
+  const raw = await getConfig(CONFIG_KEYS.DDD_COUNT_MODE);
+  return normalizeDddCountMode(raw);
 }
 
 export async function loadTimerSettings(): Promise<TimerSettings> {
@@ -222,6 +237,7 @@ export function persistTimerSettingsDiff(prev: TimerSettings, next: TimerSetting
   );
   add(CONFIG_KEYS.DOT_GRID_CELL_SHAPE, prev.dotGridCellShape, next.dotGridCellShape);
   add(CONFIG_KEYS.MILESTONES_LAYOUT, prev.milestonesLayout, next.milestonesLayout);
+  add(CONFIG_KEYS.DDD_COUNT_MODE, prev.dddCountMode, next.dddCountMode);
   add(
     CONFIG_KEYS.TIMER_BACKGROUND_IMAGE,
     prev.backgroundImageUri ?? '',

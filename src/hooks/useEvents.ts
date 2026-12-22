@@ -28,6 +28,7 @@ import { isServiceBoundaryEvent } from '@/utils/serviceBoundaryEvents';
 import { storedIconColor } from '@/utils/storedIconColor';
 import { logger } from '@/utils/logger';
 import { rescheduleAppNotifications } from '@/services/holidayNotifications';
+import { loadDddCountMode } from '@/services/timerSettingsRepository';
 import { loadTimerRecords } from '@/utils/timerRecords';
 import { useUndoableDelete } from '@/hooks/useUndoableDelete';
 
@@ -168,7 +169,13 @@ const eventsStore = createConfigJsonStore<EventsStorage, DisplayEvent[]>({
     if (!activeTimer) {
       return [];
     }
-    return buildDisplayEvents(activeTimer.startDate, activeTimer.endDate, stored);
+    return buildDisplayEvents(
+      activeTimer.startDate,
+      activeTimer.endDate,
+      stored,
+      new Date(),
+      await loadDddCountMode(),
+    );
   },
   afterPersist: () => {
     void rescheduleAppNotifications();
