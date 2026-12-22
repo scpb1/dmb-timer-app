@@ -20,6 +20,18 @@ function HeartMark({
   return <FontAwesome name={filled ? 'heart' : 'heart-o'} size={size} color={color} />;
 }
 
+function StarMark({
+  filled,
+  color,
+  size,
+}: {
+  filled: boolean;
+  color: string;
+  size: number;
+}) {
+  return <FontAwesome name={filled ? 'star' : 'star-o'} size={size} color={color} />;
+}
+
 /** Мини-иконка для легенды сетки — та же форма, что у ячеек */
 export function DotGridLegendMark({
   shape,
@@ -40,6 +52,10 @@ export function DotGridLegendMark({
 
   if (shape === 'heart') {
     return <HeartMark filled={filled} color={filled ? accent : outline} size={size} />;
+  }
+
+  if (shape === 'star') {
+    return <StarMark filled={filled} color={filled ? accent : outline} size={size} />;
   }
 
   return (
@@ -83,6 +99,14 @@ export const DotGridCell = memo(function DotGridCell({
     );
   }
 
+  if (shape === 'star') {
+    return (
+      <View style={[styles.starWrap, { width: cellSize, height: cellSize }]}>
+        <StarMark filled={filled} color={filled ? accent : outline} size={cellSize} />
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.circleWrap, { width: cellSize, height: cellSize }]}>
       <View
@@ -111,6 +135,10 @@ const styles = StyleSheet.create({
   },
   heartWrap: {
     alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  starWrap: {
+    alignItems: 'center',
     justifyContent: 'center',
   },
 });

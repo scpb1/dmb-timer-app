@@ -3,6 +3,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ConfettiBurst } from '@/components/rituals/ConfettiBurst';
 import { RitualIcon } from '@/components/rituals/RitualBits';
+import { FEATURES } from '@/constants';
 import { CONFIG_KEYS } from '@/types/config';
 import { getConfigs, setConfig } from '@/services/database';
 import { layout, useAppTheme } from '@/theme';
@@ -20,7 +21,7 @@ export function MedalCelebration({ onOpenMedals }: { onOpenMedals: () => void })
   const [toast, setToast] = useState<string | null>(null);
 
   const check = useCallback(async () => {
-    if (busy.current) {
+    if (!FEATURES.showMedalsTab || busy.current) {
       return;
     }
     busy.current = true;

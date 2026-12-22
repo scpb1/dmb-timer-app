@@ -99,6 +99,7 @@ export function TimerShareCard({
           settings.percentDecimalPlaces,
           settings.centerDisplay,
           getCenterDisplayLabels(activeTimer.kind),
+          { dddCountMode: settings.dddCountMode },
         )
       : null;
   const frameDisplay =
@@ -107,6 +108,7 @@ export function TimerShareCard({
           progress,
           settings.centerDisplay,
           getCenterDisplayLabels(activeTimer.kind),
+          { dddCountMode: settings.dddCountMode },
         )
       : null;
   const isFrameTimer = settings.timerType === 'frame';
@@ -196,6 +198,7 @@ export function TimerShareCard({
             segmentCount={segmentCount}
             filledCount={filledCount}
             primaryValue={centerDisplay.primaryValue}
+            primaryValueFont={centerDisplay.primaryValueFont}
             secondaryValue={centerDisplay.secondaryValue}
             unitLabel={centerDisplay.unitLabel}
             progressBarMode={settings.progressBarMode}
@@ -219,6 +222,7 @@ export function TimerShareCard({
             decimalPlaces={settings.percentDecimalPlaces}
             timerKind={activeTimer.kind}
             cellShape={settings.dotGridCellShape}
+            dddCountMode={settings.dddCountMode}
             photoBackground={hasPhotoBackground}
             upcomingHeadline={vizUpcomingHeadline}
             centerDisplay={settings.centerDisplay}
@@ -236,11 +240,13 @@ export function TimerShareCard({
             holidays={timelineHolidays}
             defaultListEventIds={timelineDefaultListEventIds}
             layout={settings.milestonesLayout ?? DEFAULT_TIMER_SETTINGS.milestonesLayout}
+            dddCountMode={settings.dddCountMode}
             centerDisplay={settings.centerDisplay}
           />
         ) : frameDisplay ? (
           <FramedTimerDisplay
             primaryValue={frameDisplay.primaryValue}
+            primaryValueFont={frameDisplay.primaryValueFont}
             unitLabel={frameDisplay.unitLabel}
             upcoming={frameUpcoming}
             glyph={frameUpcomingGlyph}

@@ -24,6 +24,10 @@ interface SegmentedLinearProgressProps {
   layout?: 'default' | 'widget';
   /** Уже известная ширина полосы, чтобы зазоры не прыгали после замера. */
   trackWidth?: number;
+  widgetBarHeight?: number;
+  widgetNumberSize?: number;
+  widgetUnitSize?: number;
+  widgetGap?: number;
 }
 
 const BAR_HEIGHT = 24;
@@ -58,6 +62,10 @@ export function SegmentedLinearProgress({
   onProgressModePress,
   layout = 'default',
   trackWidth: trackWidthProp,
+  widgetBarHeight,
+  widgetNumberSize,
+  widgetUnitSize,
+  widgetGap,
 }: SegmentedLinearProgressProps) {
   const isWidget = layout === 'widget';
   const count = Math.max(1, segmentCount);
@@ -97,7 +105,12 @@ export function SegmentedLinearProgress({
           style={styles.timerHit}
         >
           <View
-            style={[styles.bar, isWidget && styles.barWidget, { gap }]}
+            style={[
+              styles.bar,
+              isWidget && styles.barWidget,
+              isWidget && widgetBarHeight ? { height: widgetBarHeight } : null,
+              { gap },
+            ]}
             onLayout={(event) => {
               if (trackWidthProp && trackWidthProp > 0) {
                 return;
@@ -137,13 +150,20 @@ export function SegmentedLinearProgress({
         onPress={onProgressModePress}
         label="Режим прогресс-бара"
         hitSlop={8}
-        style={[styles.labelRow, isWidget && styles.labelRowWidget]}
+        style={[
+          styles.labelRow,
+          isWidget && styles.labelRowWidget,
+          isWidget && widgetGap != null ? { marginTop: widgetGap } : null,
+        ]}
       >
         {display.mode === 'percent' ? (
           <Text
             style={[
               styles.percentText,
               isWidget && styles.percentTextWidget,
+              isWidget && widgetNumberSize
+                ? { fontSize: widgetNumberSize, lineHeight: widgetNumberSize + 2 }
+                : null,
               { color: theme.text.primary },
               photoBackground && timerPhotoTextStyles.heroNumber,
             ]}
@@ -152,20 +172,27 @@ export function SegmentedLinearProgress({
           </Text>
         ) : (
           <>
-            <Text
-              style={[
-                styles.valueText,
-                isWidget && styles.valueTextWidget,
-                { color: theme.text.primary },
-                photoBackground && timerPhotoTextStyles.heroNumber,
-              ]}
-            >
+              <Text
+                style={[
+                  styles.valueText,
+                  display.primaryValueFont === 'text' && styles.valueTextWord,
+                  isWidget && styles.valueTextWidget,
+                  isWidget && widgetNumberSize
+                    ? { fontSize: widgetNumberSize, lineHeight: widgetNumberSize + 2 }
+                    : null,
+                  { color: theme.text.primary },
+                  photoBackground && timerPhotoTextStyles.heroNumber,
+                ]}
+              >
               {display.primaryValue}
             </Text>
             <Text
               style={[
                 styles.unitText,
                 isWidget && styles.unitTextWidget,
+                isWidget && widgetUnitSize
+                  ? { fontSize: widgetUnitSize, lineHeight: widgetUnitSize + 2 }
+                  : null,
                 { color: theme.text.secondary },
                 photoBackground && styles.photoText,
               ]}
@@ -243,6 +270,11 @@ const styles = StyleSheet.create({
     fontSize: 28,
     color: colors.light.text.primary,
     lineHeight: 32,
+  },
+  valueTextWord: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 22,
+    lineHeight: 28,
   },
   valueTextWidget: {
     fontSize: 22,

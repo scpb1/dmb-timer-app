@@ -7,20 +7,23 @@ import { Feather } from '@expo/vector-icons';
 import { DatePicker } from '@/components/common/DatePicker';
 import {
   MeasureTrack,
-  QuoteLine,
   RitualCard,
   RitualIcon,
 } from '@/components/rituals/RitualBits';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
 import { layout, useAppTheme } from '@/theme';
-import { formatCount } from '@/utils/inflection';
+import { formatCount, inflect, type InflectableNoun } from '@/utils/inflection';
 import { typography } from '@/theme/typography';
 import {
   buildServicePicture,
   formatAhead,
   formatMeasure,
   formatWhole,
+  type RankStep,
+  type RankView,
   type ServicePicture,
+  type UnitId,
+  type UnitRow,
 } from '@/utils/serviceRituals';
 
 type SheetTab = 'today' | 'figures';
@@ -30,14 +33,20 @@ const TABS: { value: SheetTab; label: string }[] = [
   { value: 'figures', label: 'Цифры' },
 ];
 
+const UNIT_NOUN: Record<UnitId, InflectableNoun> = {
+  months: 'month',
+  weeks: 'week',
+  days: 'day',
+  hours: 'hour',
+  minutes: 'minute',
+  seconds: 'second',
+};
+
 interface ServiceFiguresSheetProps {
   visible: boolean;
   enlistment: Date;
   demobilization: Date;
   onClose: () => void;
-  onOpenCentimeter: () => void;
-  onOpenPack: () => void;
-  onOpenMedals: () => void;
 }
 
 export function ServiceFiguresSheet({
@@ -45,9 +54,6 @@ export function ServiceFiguresSheet({
   enlistment,
   demobilization,
   onClose,
-  onOpenCentimeter,
-  onOpenPack,
-  onOpenMedals,
 }: ServiceFiguresSheetProps) {
   const theme = useAppTheme();
   const [tab, setTab] = useState<SheetTab>('today');
@@ -59,9 +65,9 @@ export function ServiceFiguresSheet({
       return;
     }
     setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 30_000);
+    const id = setInterval(() => setNow(new Date()), tab === 'figures' ? 1000 : 30_000);
     return () => clearInterval(id);
-  }, [visible]);
+  }, [visible, tab]);
 
   const picture = buildServicePicture(enlistment, demobilization, now);
   const preview = buildServicePicture(enlistment, demobilization, previewAt);
@@ -83,12 +89,7 @@ export function ServiceFiguresSheet({
           </View>
           <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {tab === 'today' ? (
-              <TodayPane
-                picture={picture}
-                onOpenCentimeter={onOpenCentimeter}
-                onOpenPack={onOpenPack}
-                onOpenMedals={onOpenMedals}
-              />
+              <TodayPane picture={picture} />
             ) : (
               <FiguresPane
                 picture={picture}
@@ -104,23 +105,48 @@ export function ServiceFiguresSheet({
   );
 }
 
-function TodayPane({
-  picture,
-  onOpenCentimeter,
-  onOpenPack,
-  onOpenMedals,
-}: {
-  picture: ServicePicture;
-  onOpenCentimeter: () => void;
-  onOpenPack: () => void;
-  onOpenMedals: () => void;
-}) {
+function rankWhen(step: RankStep): string {
+  if (step.isCurrent) {
+    return 'сейчас';
+  }
+  return `${step.reached ? '' : 'с '}${format(step.at, 'd MMM yyyy', { locale: ru })}`.trim();
+}
+
+function RankLadder({ rank }: { rank: RankView }) {
   const theme = useAppTheme();
-  const { today, rank, routine } = picture;
+
+  return (
+    <View style={styles.ladder}>
+      {rank.ladder.map((step) => {
+        const color = step.isCurrent
+          ? theme.text.accent
+          : step.reached
+            ? theme.text.primary
+            : theme.text.secondary;
+        return (
+          <View key={step.id} style={styles.ladderRow}>
+            <RitualIcon
+              name={step.isCurrent ? 'circle' : step.reached ? 'check' : 'circle-outline'}
+              color={color}
+              size={14}
+            />
+            <Text style={[styles.ladderName, { color }]}>{step.name}</Text>
+            <Text style={[styles.ladderWhen, { color: theme.text.secondary }]}>{rankWhen(step)}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function TodayPane({ picture }: { picture: ServicePicture }) {
+  const theme = useAppTheme();
+  const { rank, routine } = picture;
 
   return (
     <View style={styles.stack}>
       <RitualCard>
+        <Text style={[styles.kicker, { color: theme.text.secondary }]}>Звание</Text>
         <View style={styles.row}>
           <RitualIcon name={rank.icon} color={theme.text.accent} size={28} />
           <View style={styles.flex}>
@@ -136,27 +162,7 @@ function TodayPane({
             </Text>
           </View>
         ) : null}
-      </RitualCard>
-
-      <RitualCard>
-        <Text style={[styles.kicker, { color: theme.text.secondary }]}>Сегодня</Text>
-        {today.phase === 'before' ? (
-          <Text style={[styles.cardTitle, { color: theme.text.primary }]}>
-            До призыва {formatAhead(picture.start.getTime() - picture.now.getTime())}
-          </Text>
-        ) : today.phase === 'after' ? (
-          <Text style={[styles.cardTitle, { color: theme.text.primary }]}>Срок закрыт</Text>
-        ) : (
-          <Text style={[styles.cardTitle, { color: theme.text.primary }]}>
-            День {today.dayNumber} из {today.totalDays}
-          </Text>
-        )}
-        <View style={styles.rankNext}>
-          <MeasureTrack ratio={today.dayRatio} />
-          <Text style={[styles.meta, { color: theme.text.secondary }]}>
-            Эти сутки прошли на {Math.round(today.dayRatio * 100)}%
-          </Text>
-        </View>
+        <RankLadder rank={rank} />
       </RitualCard>
 
       <RitualCard>
@@ -180,43 +186,60 @@ function TodayPane({
           </Text>
         )}
       </RitualCard>
+    </View>
+  );
+}
 
-      {picture.nextMedal ? (
-        <Pressable onPress={onOpenMedals} accessibilityRole="button" accessibilityLabel="Открыть медали">
-          <RitualCard>
-            <Text style={[styles.kicker, { color: theme.text.secondary }]}>Следующая медаль</Text>
-            <View style={styles.row}>
-              <RitualIcon name={picture.nextMedal.icon} color={theme.text.accent} size={24} />
-              <View style={styles.flex}>
-                <Text style={[styles.cardTitle, { color: theme.text.primary }]}>
-                  {picture.nextMedal.title}
+function unitAmount(value: number, id: UnitId): number {
+  if (id === 'seconds') {
+    return Math.max(0, Math.floor(value));
+  }
+  return Math.round(value);
+}
+
+function UnitColumn({
+  title,
+  units,
+  side,
+  accent,
+}: {
+  title: string;
+  units: UnitRow[];
+  side: 'passed' | 'left';
+  accent?: boolean;
+}) {
+  const theme = useAppTheme();
+  const rows = units.filter((row) => row.id !== 'days');
+  const titleColor = accent ? theme.text.accent : theme.text.secondary;
+  const valueColor = accent ? theme.text.accent : theme.text.primary;
+
+  return (
+    <View style={styles.unitCol}>
+      <RitualCard>
+        <Text style={[styles.unitTitle, { color: titleColor }]}>{title}</Text>
+        {rows.map((row, index) => {
+          const amount = unitAmount(row[side], row.id);
+          return (
+            <View key={row.id}>
+              {index > 0 ? (
+                <View style={[styles.unitRule, { backgroundColor: theme.overlay.border }]} />
+              ) : null}
+              <View style={styles.unitRow}>
+                <Text
+                  style={[styles.unitValue, { color: valueColor }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {formatWhole(amount)}
                 </Text>
-                <Text style={[styles.body, { color: theme.text.secondary }]}>
-                  через {formatAhead(picture.nextMedal.at.getTime() - picture.now.getTime())}
+                <Text style={[styles.unitLabel, { color: theme.text.secondary }]}>
+                  {inflect(amount, UNIT_NOUN[row.id])}
                 </Text>
               </View>
-              <Feather name="chevron-right" size={18} color={theme.text.secondary} />
             </View>
-          </RitualCard>
-        </Pressable>
-      ) : null}
-
-      <View style={styles.links}>
-        <LinkButton
-          icon="content-cut"
-          title="Сантиметр"
-          hint={`${formatMeasure(picture.centimeter.left)} см`}
-          onPress={onOpenCentimeter}
-        />
-        <LinkButton
-          icon="layers-outline"
-          title="Пачка"
-          hint={`${formatMeasure(picture.pack.left)} лист.`}
-          onPress={onOpenPack}
-        />
-      </View>
-
-      <QuoteLine seedIndex={picture.quoteIndex} />
+          );
+        })}
+      </RitualCard>
     </View>
   );
 }
@@ -243,38 +266,10 @@ function FiguresPane({
   return (
     <View style={styles.stack}>
       <Text style={[styles.kicker, { color: theme.text.secondary }]}>{caption}</Text>
-      <RitualCard>
-        <View style={styles.unitHead}>
-          <Text style={[styles.unitLabel, { color: theme.text.secondary }]} />
-          <Text style={[styles.unitHeadText, { color: theme.text.accent }]}>Прошло</Text>
-          <Text style={[styles.unitHeadText, { color: theme.text.secondary }]}>Осталось</Text>
-        </View>
-        {picture.units.map((row) => {
-          const total = row.passed + row.left;
-          return (
-            <View key={row.label} style={styles.unitBlock}>
-              <View style={styles.unitHead}>
-                <Text style={[styles.unitLabel, { color: theme.text.primary }]}>{row.label}</Text>
-                <Text
-                  style={[styles.unitValue, { color: theme.text.primary }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  {formatWhole(row.passed)}
-                </Text>
-                <Text
-                  style={[styles.unitValue, { color: theme.text.secondary }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  {formatWhole(row.left)}
-                </Text>
-              </View>
-              <MeasureTrack ratio={total === 0 ? 0 : row.passed / total} />
-            </View>
-          );
-        })}
-      </RitualCard>
+      <View style={styles.split}>
+        <UnitColumn title="Прошло" units={picture.units} side="passed" accent />
+        <UnitColumn title="Осталось" units={picture.units} side="left" />
+      </View>
 
       {picture.fun.length > 0 ? (
         <View style={styles.funGrid}>
@@ -293,23 +288,6 @@ function FiguresPane({
           ))}
         </View>
       ) : null}
-
-      <Text style={[styles.section, { color: theme.text.primary }]}>Когда будет процент</Text>
-      <RitualCard>
-        {picture.milestones.map((mark) => (
-          <View key={mark.label} style={styles.markRow}>
-            <RitualIcon
-              name={mark.reached ? 'check' : 'circle-outline'}
-              color={mark.isNext ? theme.text.accent : theme.text.secondary}
-              size={16}
-            />
-            <Text style={[styles.markLabel, { color: theme.text.primary }]}>{mark.label}</Text>
-            <Text style={[styles.markDate, { color: theme.text.secondary }]}>
-              {format(mark.at, 'd MMM yyyy', { locale: ru })}
-            </Text>
-          </View>
-        ))}
-      </RitualCard>
 
       <Text style={[styles.section, { color: theme.text.primary }]}>На другую дату</Text>
       <RitualCard>
@@ -330,34 +308,6 @@ function FiguresPane({
         </View>
       </RitualCard>
     </View>
-  );
-}
-
-function LinkButton({
-  icon,
-  title,
-  hint,
-  onPress,
-}: {
-  icon: string;
-  title: string;
-  hint: string;
-  onPress: () => void;
-}) {
-  const theme = useAppTheme();
-  return (
-    <Pressable
-      style={[styles.link, { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border }]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-    >
-      <RitualIcon name={icon} color={theme.text.primary} size={20} />
-      <View style={styles.flex}>
-        <Text style={[styles.linkTitle, { color: theme.text.primary }]}>{title}</Text>
-        <Text style={[styles.meta, { color: theme.text.secondary }]}>{hint}</Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -449,47 +399,55 @@ const styles = StyleSheet.create({
     marginTop: 12,
     gap: 6,
   },
-  links: {
-    flexDirection: 'row',
-    gap: 10,
+  ladder: {
+    marginTop: 16,
+    gap: 8,
   },
-  link: {
+  ladderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ladderName: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: layout.cardBorderRadius,
-    borderWidth: 1,
-    padding: 12,
-  },
-  linkTitle: {
     fontFamily: typography.fontFamily.sansBold,
-    fontSize: 15,
-  },
-  unitHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  unitLabel: {
-    flex: 1.2,
-    fontFamily: typography.fontFamily.sans,
     fontSize: 14,
   },
-  unitHeadText: {
-    width: 72,
-    textAlign: 'right',
+  ladderWhen: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
   },
-  unitValue: {
-    width: 72,
-    textAlign: 'right',
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 14,
+  split: {
+    flexDirection: 'row',
+    gap: 10,
   },
-  unitBlock: {
-    marginTop: 10,
-    gap: 6,
+  unitCol: {
+    flex: 1,
+  },
+  unitTitle: {
+    fontFamily: typography.fontFamily.sans,
+    fontSize: 12,
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  unitRow: {
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  unitRule: {
+    height: StyleSheet.hairlineWidth,
+  },
+  unitValue: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 18,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  unitLabel: {
+    fontFamily: typography.fontFamily.sans,
+    fontSize: 12,
+    marginTop: 2,
+    textAlign: 'center',
   },
   funGrid: {
     flexDirection: 'row',
@@ -516,22 +474,6 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 16,
     marginTop: 4,
-  },
-  markRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 6,
-  },
-  markLabel: {
-    width: 64,
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 14,
-  },
-  markDate: {
-    flex: 1,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 13,
   },
   previewGrid: {
     flexDirection: 'row',

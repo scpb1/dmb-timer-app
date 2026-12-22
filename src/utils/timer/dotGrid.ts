@@ -134,7 +134,12 @@ export function fitWidgetDotGridLayout(
 
   for (let columns = maxColumns; columns >= 1; columns -= 1) {
     const rows = Math.ceil(total / columns);
-    const gap = columns > 1 ? Math.min(DOT_GRID_MAX_GAP, Math.max(DOT_GRID_MIN_GAP, baseDotGridGap(mode))) : 0;
+    const gap =
+      columns > 1
+        ? mode === 'days'
+          ? 1
+          : Math.min(DOT_GRID_MAX_GAP, Math.max(DOT_GRID_MIN_GAP, baseDotGridGap(mode)))
+        : 0;
     const cell = Math.min(
       Math.floor((innerWidth - gap * Math.max(0, columns - 1)) / columns),
       Math.floor((innerHeight - gap * Math.max(0, rows - 1)) / rows),
@@ -148,7 +153,8 @@ export function fitWidgetDotGridLayout(
       continue;
     }
     const inset = Math.floor(Math.min((innerWidth - gridWidth) / 2, (innerHeight - gridHeight) / 2));
-    const score = cell * 10000 + rows * 24 + inset;
+    const fill = (gridWidth / innerWidth) * (gridHeight / innerHeight);
+    const score = cell * 100000 + Math.round(fill * 1000) + columns;
     if (!best || score > best.score) {
       best = { columns, cellSize: cell, gap, inset, score };
     }
@@ -168,7 +174,7 @@ export function fitWidgetDotGridLayout(
     null;
   for (let columns = maxFitColumns; columns >= 1; columns -= 1) {
     const rows = Math.ceil(total / columns);
-    const gap = columns > 1 ? DOT_GRID_MIN_GAP : 0;
+    const gap = columns > 1 ? (mode === 'days' ? 1 : DOT_GRID_MIN_GAP) : 0;
     const cellSize = Math.floor(
       Math.min(
         (innerWidth - gap * Math.max(0, columns - 1)) / columns,
@@ -187,7 +193,8 @@ export function fitWidgetDotGridLayout(
       0,
       Math.floor(Math.min((innerWidth - gridWidth) / 2, (innerHeight - gridHeight) / 2)),
     );
-    const score = cellSize * 10000 + rows * 24 + inset;
+    const fill = (gridWidth / innerWidth) * (gridHeight / innerHeight);
+    const score = cellSize * 100000 + Math.round(fill * 1000) + columns;
     if (!fallback || score > fallback.score) {
       fallback = { columns, cellSize, gap, inset, score };
     }

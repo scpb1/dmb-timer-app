@@ -13,7 +13,7 @@ import {
   RitualMissingDates,
   RitualScreen,
 } from '@/components/rituals/RitualBits';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
 import { useServicePicture } from '@/hooks/useServicePicture';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';

@@ -11,7 +11,7 @@ const TIMER_TYPES: TimerType[] = ['circular', 'linear', 'frame', 'dotGrid', 'mil
 
 const DOT_GRID_PREVIEW_COLUMNS = 6;
 const DOT_GRID_PREVIEW_ROWS = 3;
-const DOT_GRID_PREVIEW_FILLED = 7;
+const DOT_GRID_PREVIEW_FILLED = 9;
 
 const PREVIEW_RING_SIZE = 52;
 const PREVIEW_RING_STROKE = 5;
@@ -77,7 +77,7 @@ function TimerTypePreview({
     case 'frame':
       return (
         <View style={[styles.previewFrame, { borderColor: textColor }]}>
-          <Text style={[styles.previewFrameText, { color: textColor }]}>287</Text>
+          <Text style={[styles.previewFrameText, { color: textColor }]}>ддд</Text>
         </View>
       );
     case 'dotGrid': {
@@ -264,14 +264,13 @@ const styles = StyleSheet.create({
   },
   previewFrame: {
     borderWidth: 2,
-    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
   previewFrameText: {
     fontFamily: typography.fontFamily.sans,
-    fontSize: 18,
-    fontWeight: '300',
+    fontSize: 16,
+    lineHeight: 20,
   },
   previewDotsGrid: {
     width: DOT_GRID_PREVIEW_COLUMNS * 7 + (DOT_GRID_PREVIEW_COLUMNS - 1) * 3,

@@ -1,7 +1,13 @@
-import type { ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
+import type { DddCountMode, ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import { inflect } from '@/utils/inflection';
 
-import { getPhaseUnitLabel } from '@/utils/timer/centerDisplay';
+import {
+  demobIsToday,
+  demobIsTomorrow,
+  displayedRemainingDdd,
+  getPhaseUnitLabel,
+  type DddDisplayOptions,
+} from '@/utils/timer/centerDisplay';
 import { getDotGridUnitsLeft, getDotGridUnitsPassed } from '@/utils/timer/dotGrid';
 import { formatProgressPercent, getServiceDisplayPercents } from '@/utils/timer/progress';
 import type { ServiceProgress, TimerVizSummaryCopy } from '@/utils/timer/types';
@@ -13,6 +19,7 @@ export function getTimerVizSummaryCopy(
   decimalPlaces: number,
   centerDisplay: TimerCenterDisplay,
   timerKind: 'service' | 'custom' = 'service',
+  options?: DddDisplayOptions,
 ): TimerVizSummaryCopy {
   const displayPercents = getServiceDisplayPercents(progress, decimalPlaces);
   const passedPercentLabel = `${formatProgressPercent(displayPercents.passed, decimalPlaces)}%`;
@@ -20,6 +27,7 @@ export function getTimerVizSummaryCopy(
   const useDotGridCounts = unitMode === 'weeks' || unitMode === 'months';
   const isActive = progress.phase === 'active';
   const useRemaining = !isActive || centerDisplay === 'remaining';
+  const countMode: DddCountMode = options?.dddCountMode ?? 'calendar';
   const offPhase: 'before' | 'after' = progress.phase === 'before' ? 'before' : 'after';
 
   const daysHero = !isActive
@@ -27,7 +35,7 @@ export function getTimerVizSummaryCopy(
       ? progress.daysUntilStart
       : progress.daysAfterEnd
     : useRemaining
-      ? progress.daysLeft
+      ? displayedRemainingDdd(progress, countMode)
       : progress.daysPassed;
 
   const daysSuffix = !isActive
@@ -81,6 +89,24 @@ export function getTimerVizSummaryCopy(
   }
 
   if (unitMode === 'days') {
+    if (demobIsToday(progress, timerKind)) {
+      return {
+        heroValue: 'сегодня',
+        heroSuffix: ' дембель',
+        heroIncludesPercent: false,
+        heroValueFont: 'text',
+        metaPrimary: complementaryPercent,
+      };
+    }
+    if (useRemaining && demobIsTomorrow(progress, timerKind)) {
+      return {
+        heroValue: 'завтра',
+        heroSuffix: ' дембель',
+        heroIncludesPercent: false,
+        heroValueFont: 'text',
+        metaPrimary: complementaryPercent,
+      };
+    }
     return {
       heroValue: String(daysHero),
       heroSuffix: daysSuffix,

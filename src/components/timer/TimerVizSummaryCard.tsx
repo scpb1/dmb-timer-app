@@ -4,7 +4,7 @@ import { ru } from 'date-fns/locale';
 
 import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { CenterDisplayToggle } from '@/components/timer/CenterDisplayToggle';
-import type { ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
+import type { DddCountMode, ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import type { ServiceProgress } from '@/utils/timerCalculations';
 import { getTimerVizSummaryCopy } from '@/utils/timerCalculations';
 import { timerVizUnpassedColor } from '@/components/timer/progressSegmentColors';
@@ -27,6 +27,7 @@ interface TimerVizSummaryCardProps {
   onHeroPress?: ContextMenuPress;
   heroLabel?: string;
   onUpcomingPress?: ContextMenuPress;
+  dddCountMode?: DddCountMode;
 }
 
 export function TimerVizUpcomingLabel({
@@ -53,6 +54,7 @@ function HeroStatInline({
   muted,
   photoBackground,
   valueIncludesPercent = false,
+  valueFont = 'display',
 }: {
   value: string;
   suffix: string;
@@ -60,12 +62,14 @@ function HeroStatInline({
   muted: StyleProp<TextStyle>;
   photoBackground: boolean;
   valueIncludesPercent?: boolean;
+  valueFont?: 'display' | 'text';
 }) {
   return (
     <View style={styles.heroInline}>
       <Text
         style={[
           styles.heroNumber,
+          valueFont === 'text' && styles.heroWord,
           strong,
           photoBackground && timerPhotoTextStyles.heroNumber,
         ]}
@@ -103,6 +107,7 @@ export function TimerVizSummaryCard({
   onHeroPress,
   heroLabel,
   onUpcomingPress,
+  dddCountMode = 'calendar',
 }: TimerVizSummaryCardProps) {
   const theme = useAppTheme();
   const { theme: appTheme } = useColorTheme();
@@ -113,6 +118,7 @@ export function TimerVizSummaryCard({
     decimalPlaces,
     centerDisplay,
     timerKind,
+    { dddCountMode },
   );
 
   const endLabel = format(startOfDay(endDate), 'd MMM yyyy', { locale: ru });
@@ -166,6 +172,7 @@ export function TimerVizSummaryCard({
                 muted={muted}
                 photoBackground={photoBackground}
                 valueIncludesPercent={copy.heroIncludesPercent}
+                valueFont={copy.heroValueFont}
               />
             </ContextMenuTrigger>
           </View>
@@ -243,6 +250,11 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.display,
     fontSize: 36,
     lineHeight: 38,
+  },
+  heroWord: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 28,
+    lineHeight: 34,
   },
   heroUnit: {
     fontFamily: typography.fontFamily.sans,

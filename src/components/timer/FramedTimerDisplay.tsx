@@ -17,6 +17,7 @@ import {
 
 interface FramedTimerDisplayProps {
   primaryValue: string;
+  primaryValueFont?: 'display' | 'text';
   unitLabel: string;
   upcoming: TimerUpcomingItem | null;
   glyph: EventGlyph | null;
@@ -33,6 +34,7 @@ interface FramedTimerDisplayProps {
 
 export function FramedTimerDisplay({
   primaryValue,
+  primaryValueFont = 'display',
   unitLabel,
   upcoming,
   glyph,
@@ -103,7 +105,10 @@ export function FramedTimerDisplay({
             <Text
               style={[
                 styles.primaryValue,
+                primaryValueFont === 'text' && styles.primaryValueWord,
                 isWidget && { fontSize: primarySize, lineHeight: primarySize + 2 },
+                primaryValueFont === 'text' &&
+                  isWidget && { fontSize: Math.round(primarySize * 0.72), lineHeight: Math.round(primarySize * 0.72) + 2 },
                 { color: textPrimary },
                 photoBackground && timerPhotoTextStyles.heroNumber,
               ]}
@@ -228,6 +233,11 @@ const styles = StyleSheet.create({
     fontSize: 72,
     lineHeight: 76,
     textAlign: 'center',
+  },
+  primaryValueWord: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 40,
+    lineHeight: 46,
   },
   unitLabel: {
     fontFamily: typography.fontFamily.sans,

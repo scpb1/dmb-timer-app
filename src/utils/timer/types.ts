@@ -12,6 +12,8 @@ export interface ServiceProgress {
   totalDays: number;
   daysPassed: number;
   daysLeft: number;
+  /** Полные сутки до полуночи конца срока. В режиме «по таймеру» это и есть ддд. */
+  fullDaysLeft: number;
   daysUntilStart: number;
   daysAfterEnd: number;
   progressRatio: number;
@@ -33,6 +35,8 @@ export interface CenterDisplayValues {
   primaryValue: string;
   secondaryValue: string | null;
   unitLabel: string;
+  /** «завтра» пишется обычным жирным шрифтом, число — цифровым */
+  primaryValueFont?: 'display' | 'text';
 }
 
 export interface CenterDisplayLabels {
@@ -62,6 +66,7 @@ export interface LinearDisplayValues {
   percentText?: string;
   primaryValue?: string;
   unitLabel?: string;
+  primaryValueFont?: 'display' | 'text';
 }
 
 /** Подпись под линейным прогресс-баром */
@@ -77,5 +82,6 @@ export interface TimerVizSummaryCopy {
   heroValue: string;
   heroSuffix: string;
   heroIncludesPercent: boolean;
+  heroValueFont?: 'display' | 'text';
   metaPrimary: string;
 }

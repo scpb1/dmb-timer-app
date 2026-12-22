@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { ContextMenuTrigger, type ContextMenuPress } from '@/components/common/ContextMenu';
 import { TimerDotGridProgressSection } from '@/components/timer/TimerDotGridProgressSection';
 import { TimerVizSummaryCard } from '@/components/timer/TimerVizSummaryCard';
-import type { DotGridCellShape, ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
+import type { DddCountMode, DotGridCellShape, ProgressBarMode, TimerCenterDisplay } from '@/types/timer';
 import type { ServiceProgress } from '@/utils/timerCalculations';
 
 /** Горизонтальный padding плашки */
@@ -19,6 +19,7 @@ interface TimerDotGridDisplayProps {
   photoBackground?: boolean;
   upcomingHeadline?: string | null;
   centerDisplay?: TimerCenterDisplay;
+  dddCountMode?: DddCountMode;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
   onTimerTypePress?: ContextMenuPress;
   onProgressModePress?: ContextMenuPress;
@@ -39,6 +40,7 @@ export function TimerDotGridDisplay({
   photoBackground = false,
   upcomingHeadline = null,
   centerDisplay = 'remaining',
+  dddCountMode = 'calendar',
   onCenterDisplayChange,
   onTimerTypePress,
   onProgressModePress,
@@ -75,6 +77,7 @@ export function TimerDotGridDisplay({
         dotGridUnitMode={mode}
         upcomingHeadline={upcomingHeadline}
         centerDisplay={centerDisplay}
+        dddCountMode={dddCountMode}
         onCenterDisplayChange={onCenterDisplayChange}
         onHeroPress={onProgressModePress}
         heroLabel="Режим прогресс-бара"

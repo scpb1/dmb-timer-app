@@ -13,6 +13,7 @@ interface SegmentedCircularProgressProps {
   segmentCount: number;
   filledCount: number;
   primaryValue: string;
+  primaryValueFont?: 'display' | 'text';
   secondaryValue?: string | null;
   unitLabel: string;
   progressBarMode?: ProgressBarMode;
@@ -88,6 +89,7 @@ export function SegmentedCircularProgress({
   segmentCount,
   filledCount,
   primaryValue,
+  primaryValueFont = 'display',
   secondaryValue,
   unitLabel,
   progressBarMode = 'days',
@@ -211,6 +213,7 @@ export function SegmentedCircularProgress({
               <Text
                 style={[
                   styles.primaryValue,
+                  primaryValueFont === 'text' && styles.primaryValueWord,
                   { color: theme.text.primary },
                   photoBackground && timerPhotoTextStyles.heroNumber,
                 ]}
@@ -272,6 +275,11 @@ const styles = StyleSheet.create({
     fontSize: 56,
     color: colors.light.text.primary,
     lineHeight: 58,
+  },
+  primaryValueWord: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 34,
+    lineHeight: 40,
   },
   unitLabel: {
     fontFamily: typography.fontFamily.sans,

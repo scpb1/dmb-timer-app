@@ -8,7 +8,7 @@ import { MilestonesChecklistList } from '@/components/timer/milestones/Milestone
 import { MilestonesChipsList } from '@/components/timer/milestones/MilestonesChipsList';
 import { MilestonesSpineList } from '@/components/timer/milestones/MilestonesSpineList';
 import { TimerVizSummaryCard } from '@/components/timer/TimerVizSummaryCard';
-import type { MilestonesLayout, TimerCenterDisplay } from '@/types/timer';
+import type { DddCountMode, MilestonesLayout, TimerCenterDisplay } from '@/types/timer';
 import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import type { ServiceProgress } from '@/utils/timerCalculations';
@@ -34,6 +34,7 @@ interface TimerMilestonesTimelineDisplayProps {
   onDownloadArmyChecklist?: () => void;
   isDownloadingArmyChecklist?: boolean;
   centerDisplay?: TimerCenterDisplay;
+  dddCountMode?: DddCountMode;
   onCenterDisplayChange?: (display: TimerCenterDisplay) => void;
   onTimerTypePress?: ContextMenuPress;
   onUpcomingPress?: ContextMenuPress;
@@ -108,6 +109,7 @@ export function TimerMilestonesTimelineDisplay({
   onDownloadArmyChecklist,
   isDownloadingArmyChecklist = false,
   centerDisplay = 'remaining',
+  dddCountMode = 'calendar',
   onCenterDisplayChange,
   onTimerTypePress,
   onUpcomingPress,
@@ -137,6 +139,7 @@ export function TimerMilestonesTimelineDisplay({
         dotGridUnitMode="days"
         upcomingHeadline={upcomingHeadline}
         centerDisplay={centerDisplay}
+        dddCountMode={dddCountMode}
         onCenterDisplayChange={onCenterDisplayChange}
         onCardPress={onTimerTypePress}
         cardLabel="Тип таймера"

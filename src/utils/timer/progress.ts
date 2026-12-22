@@ -2,7 +2,7 @@ import { differenceInCalendarDays, differenceInMonths, startOfDay } from 'date-f
 
 import type { ProgressBarMode, TimerPhase } from '@/types/timer';
 
-import { calendarMonthParts, resolveTimerPhase } from '@/utils/timer/time';
+import { calendarMonthParts, getTimeBreakdown, resolveTimerPhase } from '@/utils/timer/time';
 import type { ServiceProgress } from '@/utils/timer/types';
 
 function clampRatio(ratio: number): number {
@@ -74,6 +74,7 @@ export function calculateServiceProgress(
   const daysAfterEnd = Math.max(0, differenceInCalendarDays(today, demobilization));
   const daysPassed = phase === 'after' ? totalDays : Math.min(rawDaysPassed, totalDays);
   const daysLeft = phase === 'after' ? 0 : Math.max(0, differenceInCalendarDays(demobilization, today));
+  const fullDaysLeft = getTimeBreakdown(now, demobilization).days;
   const progressRatio = serviceElapsedProgressRatio(phase, enlistment, demobilization, now);
   const progressPercent = progressRatio * 100;
 
@@ -117,6 +118,7 @@ export function calculateServiceProgress(
     totalDays,
     daysPassed,
     daysLeft,
+    fullDaysLeft,
     daysUntilStart,
     daysAfterEnd,
     progressRatio,

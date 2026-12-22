@@ -224,6 +224,59 @@ describe('center and cards', () => {
     expect(display.unitLabel).toBe('');
   });
 
+  it('по таймеру ддд на сутки меньше календарных', () => {
+    const labels = getCenterDisplayLabels('service');
+    const display = getCenterDisplayValues('days', progress, 0, 'remaining', labels, {
+      dddCountMode: 'timer',
+    });
+
+    expect(progress.fullDaysLeft).toBe(progress.daysLeft - 1);
+    expect(display.primaryValue).toBe(String(progress.fullDaysLeft));
+    expect(display.unitLabel).toBe('ддд');
+  });
+
+  it('за день до дембеля в режиме дни пишет завтра и дембель', () => {
+    const labels = getCenterDisplayLabels('service');
+    const eve = calculateServiceProgress(ENLISTMENT, DEMOBILIZATION, at('2025-12-31'));
+
+    for (const mode of ['calendar', 'timer'] as const) {
+      const display = getCenterDisplayValues('days', eve, 0, 'remaining', labels, {
+        dddCountMode: mode,
+      });
+      expect(display.primaryValue).toBe('завтра');
+      expect(display.unitLabel).toBe('дембель');
+      expect(display.primaryValueFont).toBe('text');
+    }
+
+    const weeks = getCenterDisplayValues('weeks', eve, 0, 'remaining', labels);
+    expect(weeks.primaryValue).not.toBe('завтра');
+
+    const elapsed = getCenterDisplayValues('days', eve, 0, 'elapsed', labels);
+    expect(elapsed.unitLabel).toBe('дпп');
+
+    const custom = getCenterDisplayValues('days', eve, 0, 'remaining', getCenterDisplayLabels('custom'));
+    expect(custom.primaryValue).toBe('1');
+    expect(custom.unitLabel).toBe('ддд');
+  });
+
+  it('в день дембеля в режиме дни пишет сегодня и дембель', () => {
+    const labels = getCenterDisplayLabels('service');
+    const day = calculateServiceProgress(ENLISTMENT, DEMOBILIZATION, at('2026-01-01'));
+
+    for (const mode of ['calendar', 'timer'] as const) {
+      const display = getCenterDisplayValues('days', day, 0, 'remaining', labels, {
+        dddCountMode: mode,
+      });
+      expect(display.primaryValue).toBe('сегодня');
+      expect(display.unitLabel).toBe('дембель');
+      expect(display.primaryValueFont).toBe('text');
+    }
+
+    const weeks = getCenterDisplayValues('weeks', day, 0, 'remaining', labels);
+    expect(weeks.primaryValue).not.toBe('сегодня');
+    expect(weeks.unitLabel).toContain('после дембеля');
+  });
+
   it('в режиме elapsed показывает дпп', () => {
     const display = getCenterDisplayValues('days', progress, 0, 'elapsed');
 

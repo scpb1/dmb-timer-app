@@ -1,4 +1,4 @@
-import type { ProgressBarMode, TimerCenterDisplay, TimerPhase } from '@/types/timer';
+import type { DddCountMode, ProgressBarMode, TimerCenterDisplay, TimerPhase } from '@/types/timer';
 import { inflect, type InflectableNoun } from '@/utils/inflection';
 
 import { formatProgressPercent, getServiceDisplayPercents } from '@/utils/timer/progress';
@@ -15,16 +15,54 @@ const DEFAULT_CENTER_LABELS: CenterDisplayLabels = {
   after: 'после',
 };
 
+export interface DddDisplayOptions {
+  dddCountMode?: DddCountMode;
+}
+
+/** Ддд в прогресс-баре: календарные дни или полные сутки до полуночи дембеля. */
+export function displayedRemainingDdd(
+  progress: ServiceProgress,
+  mode: DddCountMode = 'calendar',
+): number {
+  if (mode === 'timer' && progress.phase === 'active') {
+    return progress.fullDaysLeft;
+  }
+  return progress.daysLeft;
+}
+
+/** Дембель на следующий календарный день. Не зависит от режима счёта. */
+export function demobIsTomorrow(
+  progress: ServiceProgress,
+  kind: 'service' | 'custom',
+): boolean {
+  return kind === 'service' && progress.phase === 'active' && progress.daysLeft === 1;
+}
+
+/** Сегодня календарный день дембеля. Не зависит от режима счёта. */
+export function demobIsToday(
+  progress: ServiceProgress,
+  kind: 'service' | 'custom',
+): boolean {
+  return kind === 'service' && progress.phase === 'after' && progress.daysAfterEnd === 0;
+}
+
 export function getFrameDisplayValues(
   progress: ServiceProgress,
   centerDisplay: TimerCenterDisplay,
   labels: CenterDisplayLabels = DEFAULT_CENTER_LABELS,
-): { primaryValue: string; unitLabel: string; allowCenterToggle: boolean } {
-  const center = getCenterDisplayValues('days', progress, 0, centerDisplay, labels);
+  options?: DddDisplayOptions,
+): {
+  primaryValue: string;
+  unitLabel: string;
+  allowCenterToggle: boolean;
+  primaryValueFont?: 'display' | 'text';
+} {
+  const center = getCenterDisplayValues('days', progress, 0, centerDisplay, labels, options);
   return {
     primaryValue: center.primaryValue,
     unitLabel: center.unitLabel,
     allowCenterToggle: progress.phase === 'active',
+    primaryValueFont: center.primaryValueFont,
   };
 }
 
@@ -109,6 +147,7 @@ export function getCenterDisplayValues(
   decimalPlaces: number,
   centerDisplay: TimerCenterDisplay = 'remaining',
   labels: CenterDisplayLabels = DEFAULT_CENTER_LABELS,
+  options?: DddDisplayOptions,
 ): CenterDisplayValues {
   if (progress.phase === 'before') {
     const days = progress.daysUntilStart;
@@ -124,6 +163,14 @@ export function getCenterDisplayValues(
   }
 
   if (progress.phase === 'after') {
+    if (mode === 'days' && demobIsToday(progress, labels.kind)) {
+      return {
+        primaryValue: 'сегодня',
+        secondaryValue: formatProgressPercent(100, decimalPlaces),
+        unitLabel: 'дембель',
+        primaryValueFont: 'text',
+      };
+    }
     const days = progress.daysAfterEnd;
     return boundaryCenterDisplay(
       mode,
@@ -150,12 +197,24 @@ export function getCenterDisplayValues(
         secondaryValue: null,
         unitLabel: '',
       };
-    case 'days':
+    case 'days': {
+      if (useRemaining && demobIsTomorrow(progress, labels.kind)) {
+        return {
+          primaryValue: 'завтра',
+          secondaryValue: formatProgressPercent(percentValue, decimalPlaces),
+          unitLabel: 'дембель',
+          primaryValueFont: 'text',
+        };
+      }
+      const dayCount = useRemaining
+        ? displayedRemainingDdd(progress, options?.dddCountMode)
+        : days;
       return {
-        primaryValue: String(days),
+        primaryValue: String(dayCount),
         secondaryValue: formatProgressPercent(percentValue, decimalPlaces),
         unitLabel: useRemaining ? 'ддд' : 'дпп',
       };
+    }
     case 'weeks':
       return {
         primaryValue: String(weeks),
@@ -177,6 +236,7 @@ export function getLinearDisplayValues(
   decimalPlaces: number,
   centerDisplay: TimerCenterDisplay = 'remaining',
   labels?: CenterDisplayLabels,
+  options?: DddDisplayOptions,
 ): LinearDisplayValues {
   const useRemaining = centerDisplay === 'remaining';
 
@@ -190,11 +250,12 @@ export function getLinearDisplayValues(
     };
   }
 
-  const center = getCenterDisplayValues(mode, progress, decimalPlaces, centerDisplay, labels);
+  const center = getCenterDisplayValues(mode, progress, decimalPlaces, centerDisplay, labels, options);
 
   return {
     mode: 'value',
     primaryValue: center.primaryValue,
     unitLabel: center.unitLabel,
+    primaryValueFont: center.primaryValueFont,
   };
 }

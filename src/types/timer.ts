@@ -10,6 +10,21 @@ export type ProgressBarMode = 'percent' | 'days' | 'weeks' | 'months';
 /** Что показывать в центре таймера: прошедшее или оставшееся */
 export type TimerCenterDisplay = 'remaining' | 'elapsed';
 
+/**
+ * Как считать ддд.
+ * Календарь включает сегодняшний день, таймер оставляет только полные сутки.
+ */
+export type DddCountMode = 'calendar' | 'timer';
+
+export function normalizeDddCountMode(value: string | null | undefined): DddCountMode {
+  return value === 'timer' ? 'timer' : 'calendar';
+}
+
+export const DDD_COUNT_MODE_OPTIONS: { value: DddCountMode; label: string }[] = [
+  { value: 'calendar', label: 'По календарю' },
+  { value: 'timer', label: 'По таймеру' },
+];
+
 /** Этап относительно дат таймера */
 export type TimerPhase = 'before' | 'active' | 'after';
 
@@ -45,7 +60,8 @@ export interface ActiveTimer {
 export type StatCardMode = 'days' | 'weeks' | 'months';
 
 /** Форма ячейки в режиме «Сетка дней» */
-export type DotGridCellShape = 'circle' | 'heart';
+export const DOT_GRID_CELL_SHAPES = ['circle', 'heart', 'star'] as const;
+export type DotGridCellShape = (typeof DOT_GRID_CELL_SHAPES)[number];
 
 /** Вид ленты событий (тип таймера «Лента событий») */
 export type MilestonesLayout = 'spine' | 'chips' | 'checklist';
@@ -80,6 +96,8 @@ export interface TimerSettings {
   dotGridCellShape: DotGridCellShape;
   /** Вид ленты (только milestones) */
   milestonesLayout: MilestonesLayout;
+  /** Счёт ддд: по календарю или по полным суткам таймера */
+  dddCountMode: DddCountMode;
 }
 
 export const DEFAULT_BACKGROUND_FOCUS = 0.5;
@@ -100,6 +118,7 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   photoStatCardBorder: false,
   dotGridCellShape: 'heart',
   milestonesLayout: 'spine',
+  dddCountMode: 'calendar',
 };
 
 /** Окантовка, когда переключатели в настройках скрыты (FEATURES.showPhotoElementBorderSwitches) */
@@ -117,7 +136,14 @@ export const MILESTONES_LAYOUT_LABELS: Record<MilestonesLayout, string> = {
 export const DOT_GRID_CELL_SHAPE_LABELS: Record<DotGridCellShape, string> = {
   circle: 'Кружки',
   heart: 'Сердечки',
+  star: 'Звёздочки',
 };
+
+export const DOT_GRID_CELL_SHAPE_OPTIONS: { value: DotGridCellShape; label: string; mark: string }[] = [
+  { value: 'circle', label: 'Кружки', mark: '●' },
+  { value: 'heart', label: 'Сердечки', mark: '♥' },
+  { value: 'star', label: 'Звёздочки', mark: '★' },
+];
 
 export const TIMER_TYPE_LABELS: Record<TimerType, string> = {
   circular: 'Круговой',
