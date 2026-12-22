@@ -67,8 +67,10 @@ export async function pickAudioFile(): Promise<{ uri: string; name: string } | n
 
   if (!picker) {
     Alert.alert(
-      'Нужна пересборка приложения',
-      'Чтобы прикреплять аудиофайлы, пересоберите dev client:\n\nnpm run android\nили\nnpm run ios',
+      'Аудио недоступно',
+      typeof __DEV__ !== 'undefined' && __DEV__
+        ? 'Чтобы прикреплять аудиофайлы, пересоберите dev client:\n\nnpm run android\nили\nnpm run ios'
+        : 'В этой сборке нельзя прикрепить аудиофайл',
     );
     return null;
   }

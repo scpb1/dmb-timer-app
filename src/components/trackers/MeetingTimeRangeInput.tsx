@@ -12,7 +12,7 @@ import DateTimePicker, {
   DateTimePickerEvent,
 } from '@react-native-community/datetimepicker';
 
-import { colors } from '@/theme/colors';
+import { useAppTheme, useColorTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import { dateToTimeLabel, isPastMeetingDate, timeLabelToDate } from '@/utils/meetingTime';
 
@@ -43,6 +43,8 @@ function TimeField({
   onChange,
   onClear,
 }: TimeFieldProps) {
+  const theme = useAppTheme();
+  const { theme: selectedTheme } = useColorTheme();
   const [showPicker, setShowPicker] = useState(false);
   const [tempDate, setTempDate] = useState(() => timeLabelToDate(value));
 
@@ -75,23 +77,36 @@ function TimeField({
 
   return (
     <View style={[styles.field, disabled && styles.fieldDisabled]}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>{label}</Text>
       <View style={styles.fieldRow}>
         <Pressable
-          style={[styles.timeButton, disabled && styles.timeButtonDisabled]}
+          style={[
+            styles.timeButton,
+            {
+              borderColor: theme.input.border,
+              backgroundColor: theme.overlay.fill,
+            },
+            disabled && styles.timeButtonDisabled,
+          ]}
           onPress={openPicker}
           disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={label}
           accessibilityState={{ disabled }}
         >
-          <Text style={[styles.timeText, !value && styles.timePlaceholder]}>
+          <Text
+            style={[
+              styles.timeText,
+              { color: value ? theme.text.primary : theme.input.placeholder },
+              !value && styles.timePlaceholder,
+            ]}
+          >
             {value ?? placeholder}
           </Text>
         </Pressable>
         {canClear && value ? (
           <Pressable onPress={onClear} hitSlop={8} accessibilityRole="button" accessibilityLabel="Очистить">
-            <Text style={styles.clearText}>Сбросить</Text>
+            <Text style={[styles.clearText, { color: theme.text.accent }]}>Сбросить</Text>
           </Pressable>
         ) : null}
       </View>
@@ -99,10 +114,10 @@ function TimeField({
       {Platform.OS === 'ios' ? (
         <Modal visible={showPicker} transparent animationType="slide">
           <View style={styles.modalOverlay}>
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeader}>
+            <View style={[styles.modalContent, { backgroundColor: theme.background.start }]}>
+              <View style={[styles.modalHeader, { borderBottomColor: theme.overlay.border }]}>
                 <Pressable onPress={() => setShowPicker(false)}>
-                  <Text style={styles.modalAction}>Отмена</Text>
+                  <Text style={[styles.modalAction, { color: theme.text.secondary }]}>Отмена</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
@@ -110,7 +125,9 @@ function TimeField({
                     setShowPicker(false);
                   }}
                 >
-                  <Text style={[styles.modalAction, styles.modalConfirm]}>Готово</Text>
+                  <Text style={[styles.modalAction, styles.modalConfirm, { color: theme.text.accent }]}>
+                    Готово
+                  </Text>
                 </Pressable>
               </View>
               <DateTimePicker
@@ -118,6 +135,7 @@ function TimeField({
                 mode="time"
                 display="spinner"
                 is24Hour
+                themeVariant={selectedTheme.scheme === 'dark' ? 'dark' : 'light'}
                 onChange={(_event, selectedDate) => {
                   if (selectedDate) {
                     setTempDate(selectedDate);
@@ -139,12 +157,13 @@ export function MeetingTimeRangeInput({
   onChangeStart,
   onChangeEnd,
 }: MeetingTimeRangeInputProps) {
+  const theme = useAppTheme();
   const past = isPastMeetingDate(date);
   const endDisabled = !past && !startTime;
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>Время встречи</Text>
+      <Text style={[styles.label, { color: theme.text.secondary }]}>Время встречи</Text>
       <View style={styles.row}>
         <TimeField
           label="Начало"
@@ -167,10 +186,10 @@ export function MeetingTimeRangeInput({
           onClear={() => onChangeEnd(undefined)}
         />
       </View>
-      <Text style={styles.hint}>
+      <Text style={[styles.hint, { color: theme.text.secondary }]}>
         {past
-          ? 'Для прошедшей встречи укажите начало и конец'
-          : 'Начало и конец можно не заполнять. Без начала конец недоступен'}
+          ? 'Для прошедшей встречи укажите начало и конец. Если конец раньше начала, встреча считается через полночь'
+          : 'Начало и конец можно не заполнять. Без начала конец недоступен. Конец раньше начала — встреча через полночь'}
       </Text>
     </View>
   );
@@ -183,7 +202,6 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
   },
   row: {
     flexDirection: 'row',
@@ -199,40 +217,33 @@ const styles = StyleSheet.create({
   fieldLabel: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
   },
   fieldRow: {
     gap: 6,
   },
   timeButton: {
     borderWidth: 1,
-    borderColor: colors.light.input.border,
     borderRadius: 4,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
   },
   timeButtonDisabled: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    opacity: 0.7,
   },
   timeText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 16,
-    color: colors.light.text.primary,
   },
   timePlaceholder: {
     fontFamily: typography.fontFamily.sans,
-    color: colors.light.input.placeholder,
   },
   clearText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.accent,
   },
   hint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
     lineHeight: 16,
   },
   modalOverlay: {
@@ -241,7 +252,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   modalContent: {
-    backgroundColor: '#fff',
     borderTopLeftRadius: 4,
     borderTopRightRadius: 4,
     paddingBottom: 24,
@@ -252,14 +262,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#ddd',
   },
   modalAction: {
     fontSize: 16,
-    color: '#666',
   },
   modalConfirm: {
-    color: '#007AFF',
     fontWeight: '600',
   },
 });

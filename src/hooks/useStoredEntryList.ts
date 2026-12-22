@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { Alert } from 'react-native';
 
 import { useUndoableDelete } from '@/hooks/useUndoableDelete';
 import { logger } from '@/utils/logger';
@@ -35,41 +36,63 @@ export function useStoredEntryList<TEntry extends { id: string }, TStorage exten
   releaseEntry,
 }: UseStoredEntryListOptions<TEntry, TStorage>) {
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const [entries, setEntries] = useState<TEntry[]>([]);
   const releaseEntryRef = useRef(releaseEntry);
+  const queueRef = useRef(Promise.resolve());
+  const canMutateRef = useRef(false);
   releaseEntryRef.current = releaseEntry;
+  canMutateRef.current = ready && !loadFailed;
 
   const applyStorage = useCallback((storage: TStorage) => {
     storageRef.current = storage;
     setEntries(storage.entries);
   }, [storageRef]);
 
+  const runExclusive = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
+    const run = queueRef.current.then(task, task);
+    queueRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }, []);
+
+  const persistStorage = useCallback(async (storage: TStorage) => {
+    await store.save(storage);
+    applyStorage(storage);
+  }, [applyStorage, store]);
+
   const {
     pending: pendingDeletion,
     commitCurrent: commitPendingDelete,
     schedule: scheduleUndo,
-    undo: undoDelete,
+    undo: undoDeleteInternal,
   } = useUndoableDelete<PendingEntryDeletion<TEntry, TStorage>>({
     onCommit: async (pending) => {
       await releaseEntryRef.current(pending.entry);
     },
     onRestore: async (pending) => {
-      await store.save(pending.storageSnapshot);
-      applyStorage(pending.storageSnapshot);
+      await persistStorage(pending.storageSnapshot);
     },
   });
 
   const reload = useCallback(async () => {
-    try {
-      const { stored } = await store.load();
-      applyStorage(stored);
-    } catch (error) {
-      logger.error(loadError, error);
-      setEntries([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [applyStorage, loadError, store]);
+    await runExclusive(async () => {
+      try {
+        const { stored } = await store.load();
+        applyStorage(stored);
+        setReady(true);
+        setLoadFailed(false);
+      } catch (error) {
+        logger.error(loadError, error);
+        setLoadFailed(true);
+      } finally {
+        setIsLoading(false);
+      }
+    });
+  }, [applyStorage, loadError, runExclusive, store]);
 
   useEffect(() => {
     if (!enabled) {
@@ -79,34 +102,57 @@ export function useStoredEntryList<TEntry extends { id: string }, TStorage exten
   }, [enabled, reload]);
 
   const deleteEntry = useCallback(async (id: string) => {
-    try {
-      await commitPendingDelete();
-
-      const target = storageRef.current.entries.find((entry) => entry.id === id);
-      if (!target) {
+    await runExclusive(async () => {
+      if (loadFailed || !ready) {
+        Alert.alert('Ошибка', 'Сначала дождитесь загрузки записей');
         return;
       }
 
-      const snapshot = storageRef.current;
-      const nextStorage = {
-        entries: snapshot.entries.filter((entry) => entry.id !== id),
-      } as TStorage;
+      try {
+        await commitPendingDelete();
 
-      await store.save(nextStorage);
-      applyStorage(nextStorage);
-      await scheduleUndo({ entry: target, storageSnapshot: snapshot });
-    } catch (error) {
-      logger.error(deleteError, error);
-    }
-  }, [applyStorage, commitPendingDelete, deleteError, scheduleUndo, storageRef, store]);
+        const target = storageRef.current.entries.find((entry) => entry.id === id);
+        if (!target) {
+          return;
+        }
+
+        const snapshot = storageRef.current;
+        const nextStorage = {
+          entries: snapshot.entries.filter((entry) => entry.id !== id),
+        } as TStorage;
+
+        await persistStorage(nextStorage);
+        await scheduleUndo({ entry: target, storageSnapshot: snapshot });
+      } catch (error) {
+        logger.error(deleteError, error);
+        Alert.alert('Ошибка', 'Не удалось удалить запись');
+      }
+    });
+  }, [commitPendingDelete, deleteError, loadFailed, persistStorage, ready, runExclusive, scheduleUndo, storageRef]);
+
+  const undoDelete = useCallback(async () => {
+    await runExclusive(async () => {
+      try {
+        await undoDeleteInternal();
+      } catch (error) {
+        logger.error(deleteError, error);
+        Alert.alert('Ошибка', 'Не удалось вернуть запись');
+      }
+    });
+  }, [deleteError, runExclusive, undoDeleteInternal]);
 
   return {
     isLoading,
+    loadFailed,
     entries,
     applyStorage,
+    persistStorage,
+    runExclusive,
     pendingDeletion,
     reload,
     deleteEntry,
     undoDelete,
+    canMutate: ready && !loadFailed,
+    canMutateRef,
   };
 }

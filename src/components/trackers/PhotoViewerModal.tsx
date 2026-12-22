@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Dimensions,
   Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -9,16 +8,14 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
-import { Image } from 'react-native';
+import { Image } from 'expo-image';
 import { ResizeMode, Video } from 'expo-av';
 import { Feather } from '@expo/vector-icons';
 
 import type { MeetingMediaItem } from '@/types/trackers';
-import { colors } from '@/theme/colors';
 import { typography } from '@/theme/typography';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 interface PhotoViewerModalProps {
   visible: boolean;
@@ -34,6 +31,7 @@ export function PhotoViewerModal({
   onClose,
 }: PhotoViewerModalProps) {
   const scrollRef = useRef<ScrollView>(null);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   useEffect(() => {
@@ -43,12 +41,12 @@ export function PhotoViewerModal({
 
     setCurrentIndex(initialIndex);
     requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ x: initialIndex * SCREEN_WIDTH, animated: false });
+      scrollRef.current?.scrollTo({ x: initialIndex * screenWidth, animated: false });
     });
-  }, [visible, initialIndex]);
+  }, [visible, initialIndex, screenWidth]);
 
   const handleMomentumScrollEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+    const index = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
     setCurrentIndex(index);
   };
 
@@ -80,20 +78,31 @@ export function PhotoViewerModal({
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           onMomentumScrollEnd={handleMomentumScrollEnd}
-          style={styles.carousel}
+          style={[styles.carousel, { height: screenHeight * 0.72 }]}
         >
           {items.map((item, index) => (
-            <View key={`${item.type}-${item.uri}-${index}`} style={styles.slide}>
+            <View
+              key={`${item.type}-${item.uri}-${index}`}
+              style={[styles.slide, { width: screenWidth, height: screenHeight * 0.72 }]}
+            >
               {item.type === 'video' ? (
-                <Video
-                  source={{ uri: item.uri }}
-                  style={styles.media}
-                  resizeMode={ResizeMode.CONTAIN}
-                  useNativeControls
-                  shouldPlay={visible && currentIndex === index}
-                />
+                currentIndex === index && visible ? (
+                  <Video
+                    source={{ uri: item.uri }}
+                    style={[styles.media, { width: screenWidth - 32, height: screenHeight * 0.68 }]}
+                    resizeMode={ResizeMode.CONTAIN}
+                    useNativeControls
+                    shouldPlay={visible}
+                  />
+                ) : (
+                  <View style={[styles.media, { width: screenWidth - 32, height: screenHeight * 0.68 }]} />
+                )
               ) : (
-                <Image source={{ uri: item.uri }} style={styles.media} resizeMode="contain" />
+                <Image
+                  source={{ uri: item.uri }}
+                  style={[styles.media, { width: screenWidth - 32, height: screenHeight * 0.68 }]}
+                  contentFit="contain"
+                />
               )}
             </View>
           ))}
@@ -129,17 +138,12 @@ const styles = StyleSheet.create({
   },
   carousel: {
     flexGrow: 0,
-    height: SCREEN_HEIGHT * 0.72,
   },
   slide: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT * 0.72,
     alignItems: 'center',
     justifyContent: 'center',
   },
   media: {
-    width: SCREEN_WIDTH - 32,
-    height: SCREEN_HEIGHT * 0.68,
-    backgroundColor: colors.dark.background.start,
+    backgroundColor: '#000',
   },
 });

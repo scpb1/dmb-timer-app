@@ -13,8 +13,20 @@ import {
 import { createConfigJsonStore } from '@/services/configJsonStore';
 import { useStoredEntryList } from '@/hooks/useStoredEntryList';
 import { logger } from '@/utils/logger';
-import { deleteMeetingMedia, saveMeetingMedia } from '@/utils/trackerMedia';
+import {
+  collectMeetingUris,
+  deleteMeetingMedia,
+  deleteTrackerFile,
+  saveMeetingMedia,
+} from '@/utils/trackerMedia';
 import { parseMeetingsStorage, serializeMeetingsStorage } from '@/utils/trackerStorage';
+import {
+  clipTrackerImpressions,
+  clipTrackerMoods,
+  clipTrackerTitle,
+  validateMeetingInput,
+} from '@/utils/trackerValidation';
+import { getMeetingDurationSeconds } from '@/utils/meetingTime';
 
 interface MeetingEntryInput {
   title?: string;
@@ -33,6 +45,7 @@ interface PendingDeletion {
 
 interface UseMeetingTrackerResult {
   isLoading: boolean;
+  loadFailed: boolean;
   entries: MeetingEntry[];
   pendingDeletion: PendingDeletion | null;
   reload: () => Promise<void>;
@@ -49,17 +62,30 @@ const meetingsStore = createConfigJsonStore<MeetingsStorage>({
   serialize: serializeMeetingsStorage,
 });
 
+function meetingDuration(input: MeetingEntryInput): number {
+  return (
+    getMeetingDurationSeconds({
+      startTime: input.startTime,
+      endTime: input.endTime,
+      durationSeconds: input.durationSeconds,
+    }) ?? 0
+  );
+}
+
 /** Загружает и управляет записями встреч */
 export function useMeetingTracker(options?: { enabled?: boolean }): UseMeetingTrackerResult {
   const storageRef = useRef<MeetingsStorage>(DEFAULT_MEETINGS_STORAGE);
   const {
     isLoading,
+    loadFailed,
     entries,
-    applyStorage,
+    persistStorage,
+    runExclusive,
     pendingDeletion,
     reload,
     deleteEntry,
     undoDelete,
+    canMutateRef,
   } = useStoredEntryList<MeetingEntry, MeetingsStorage>({
     store: meetingsStore,
     storageRef,
@@ -72,78 +98,106 @@ export function useMeetingTracker(options?: { enabled?: boolean }): UseMeetingTr
   });
 
   const addEntry = useCallback(async (date: string, input: MeetingEntryInput): Promise<boolean> => {
-    try {
-      const id = Crypto.randomUUID();
-      const mediaItems = input.mediaItems?.length
-        ? await saveMeetingMedia(id, input.mediaItems)
-        : undefined;
+    return runExclusive(async () => {
+      if (!canMutateRef.current) {
+        return false;
+      }
+      if (validateMeetingInput(date, input.startTime, input.endTime, input.mediaItems)) {
+        return false;
+      }
 
-      const record: MeetingEntry = {
-        id,
-        date,
-        title: input.title?.trim() || undefined,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        durationSeconds: input.durationSeconds,
-        moods: input.moods?.length ? input.moods : undefined,
-        mediaItems,
-        impressions: input.impressions?.trim() || undefined,
-        createdAt: formatISO(new Date()),
-      };
+      let copied: MeetingMediaItem[] = [];
+      try {
+        const id = Crypto.randomUUID();
+        const mediaItems = input.mediaItems?.length
+          ? await saveMeetingMedia(id, input.mediaItems)
+          : undefined;
+        copied = (mediaItems ?? []).filter(
+          (item) => !(input.mediaItems ?? []).some((original) => original.uri === item.uri),
+        );
 
-      const nextStorage: MeetingsStorage = {
-        entries: [...storageRef.current.entries, record],
-      };
-      await meetingsStore.save(nextStorage);
-      applyStorage(nextStorage);
-      return true;
-    } catch (error) {
-      logger.error('Ошибка добавления встречи', error);
-      return false;
-    }
-  }, [applyStorage]);
+        const record: MeetingEntry = {
+          id,
+          date,
+          title: clipTrackerTitle(input.title),
+          startTime: input.startTime,
+          endTime: input.endTime,
+          durationSeconds: meetingDuration(input),
+          moods: clipTrackerMoods(input.moods),
+          mediaItems,
+          impressions: clipTrackerImpressions(input.impressions),
+          createdAt: formatISO(new Date()),
+        };
+
+        await persistStorage({
+          entries: [...storageRef.current.entries, record],
+        });
+        return true;
+      } catch (error) {
+        logger.error('Ошибка добавления встречи', error);
+        await deleteMeetingMedia(copied);
+        return false;
+      }
+    });
+  }, [canMutateRef, persistStorage, runExclusive]);
 
   const updateEntry = useCallback(async (id: string, date: string, input: MeetingEntryInput): Promise<boolean> => {
-    try {
+    return runExclusive(async () => {
+      if (!canMutateRef.current) {
+        return false;
+      }
+      if (validateMeetingInput(date, input.startTime, input.endTime, input.mediaItems)) {
+        return false;
+      }
+
       const existing = storageRef.current.entries.find((entry) => entry.id === id);
       if (!existing) {
         return false;
       }
 
-      const nextItems = input.mediaItems ?? [];
-      const nextUris = new Set(nextItems.map((item) => item.uri));
-      await deleteMeetingMedia((existing.mediaItems ?? []).filter((item) => !nextUris.has(item.uri)));
-      const mediaItems = nextItems.length > 0 ? await saveMeetingMedia(id, nextItems) : undefined;
+      let copied: MeetingMediaItem[] = [];
+      try {
+        const nextItems = input.mediaItems ?? [];
+        const mediaItems = nextItems.length > 0 ? await saveMeetingMedia(id, nextItems) : undefined;
+        const previousUris = new Set(collectMeetingUris(existing.mediaItems));
+        copied = (mediaItems ?? []).filter((item) => !previousUris.has(item.uri));
 
-      const nextStorage: MeetingsStorage = {
-        entries: storageRef.current.entries.map((entry) =>
-          entry.id === id
-            ? {
-                ...entry,
-                date,
-                title: input.title?.trim() || undefined,
-                startTime: input.startTime,
-                endTime: input.endTime,
-                durationSeconds: input.durationSeconds,
-                moods: input.moods?.length ? input.moods : undefined,
-                mediaItems,
-                impressions: input.impressions?.trim() || undefined,
-              }
-            : entry,
-        ),
-      };
+        const nextStorage: MeetingsStorage = {
+          entries: storageRef.current.entries.map((entry) =>
+            entry.id === id
+              ? {
+                  ...entry,
+                  date,
+                  title: clipTrackerTitle(input.title),
+                  startTime: input.startTime,
+                  endTime: input.endTime,
+                  durationSeconds: meetingDuration(input),
+                  moods: clipTrackerMoods(input.moods),
+                  mediaItems,
+                  impressions: clipTrackerImpressions(input.impressions),
+                }
+              : entry,
+          ),
+        };
 
-      await meetingsStore.save(nextStorage);
-      applyStorage(nextStorage);
-      return true;
-    } catch (error) {
-      logger.error('Ошибка обновления встречи', error);
-      return false;
-    }
-  }, [applyStorage]);
+        await persistStorage(nextStorage);
+
+        const nextUris = new Set(collectMeetingUris(mediaItems));
+        await deleteMeetingMedia((existing.mediaItems ?? []).filter((item) => !nextUris.has(item.uri)));
+        return true;
+      } catch (error) {
+        logger.error('Ошибка обновления встречи', error);
+        for (const item of copied) {
+          await deleteTrackerFile(item.uri);
+        }
+        return false;
+      }
+    });
+  }, [canMutateRef, persistStorage, runExclusive]);
 
   return {
     isLoading,
+    loadFailed,
     entries,
     pendingDeletion,
     reload,

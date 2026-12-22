@@ -1,29 +1,40 @@
-import { format, isBefore, isFuture, startOfDay } from 'date-fns';
+import { format, isFuture, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
 import type { CallEntry, MeetingEntry } from '@/types/trackers';
-import { formatDurationShort } from '@/utils/durationFormat';
+import { formatCallDuration, formatDurationShort } from '@/utils/durationFormat';
 import {
   compareFinishedMeetings,
   compareUpcomingMeetings,
   formatMeetingListMeta,
   getMeetingDurationSeconds,
+  isDateKey,
   isMeetingFinished,
-  parseDateKey,
+  tryParseDateKey,
 } from '@/utils/meetingTime';
 
 export interface TrackerStatItem {
   label: string;
   value: string;
   subValue?: string;
+  date?: string;
+  entryId?: string;
 }
 
 function formatTrackerDate(dateKey: string): string {
-  return format(parseDateKey(dateKey), 'd MMM yyyy', { locale: ru });
+  const parsed = tryParseDateKey(dateKey);
+  if (!parsed) {
+    return '—';
+  }
+  return format(parsed, 'd MMM yyyy', { locale: ru });
+}
+
+function validDateEntries<T extends { date: string }>(entries: T[]): T[] {
+  return entries.filter((entry) => isDateKey(entry.date));
 }
 
 function latestCall(entries: CallEntry[]): CallEntry | undefined {
-  return [...entries].sort((left, right) => {
+  return [...validDateEntries(entries)].sort((left, right) => {
     const dateCompare = left.date.localeCompare(right.date);
     if (dateCompare !== 0) {
       return dateCompare;
@@ -33,10 +44,13 @@ function latestCall(entries: CallEntry[]): CallEntry | undefined {
 }
 
 export function getCallStats(entries: CallEntry[]): TrackerStatItem[] {
-  const totalCalls = entries.length;
-  const totalSeconds = entries.reduce((sum, entry) => sum + entry.durationSeconds, 0);
+  const safeEntries = validDateEntries(entries).filter(
+    (entry) => Number.isFinite(entry.durationSeconds) && entry.durationSeconds >= 0,
+  );
+  const totalCalls = safeEntries.length;
+  const totalSeconds = safeEntries.reduce((sum, entry) => sum + entry.durationSeconds, 0);
   const averageSeconds = totalCalls > 0 ? Math.round(totalSeconds / totalCalls) : 0;
-  const lastCall = latestCall(entries);
+  const lastCall = latestCall(safeEntries);
 
   return [
     {
@@ -49,12 +63,14 @@ export function getCallStats(entries: CallEntry[]): TrackerStatItem[] {
     },
     {
       label: 'Средняя длительность',
-      value: totalCalls > 0 ? formatDurationShort(averageSeconds) : '—',
+      value: totalCalls > 0 ? formatCallDuration(averageSeconds) : '—',
     },
     {
       label: 'Последний звонок',
       value: lastCall ? formatTrackerDate(lastCall.date) : '—',
-      subValue: lastCall ? formatDurationShort(lastCall.durationSeconds) : undefined,
+      subValue: lastCall ? formatCallDuration(lastCall.durationSeconds) : undefined,
+      date: lastCall?.date,
+      entryId: lastCall?.id,
     },
   ];
 }
@@ -63,16 +79,17 @@ export function getMeetingStats(
   entries: MeetingEntry[],
   now: Date = new Date(),
 ): TrackerStatItem[] {
-  const totalMeetings = entries.length;
-  const totalSeconds = entries.reduce(
+  const safeEntries = validDateEntries(entries);
+  const totalMeetings = safeEntries.length;
+  const totalSeconds = safeEntries.reduce(
     (sum, entry) => sum + (getMeetingDurationSeconds(entry) ?? 0),
     0,
   );
 
-  const finished = entries
+  const finished = safeEntries
     .filter((entry) => isMeetingFinished(entry, now))
     .sort(compareFinishedMeetings);
-  const upcoming = entries
+  const upcoming = safeEntries
     .filter((entry) => !isMeetingFinished(entry, now))
     .sort(compareUpcomingMeetings);
 
@@ -99,11 +116,15 @@ export function getMeetingStats(
       label: 'Последняя встреча',
       value: formatMeetingValue(lastMeeting),
       subValue: lastMeeting ? formatMeetingListMeta(lastMeeting) : undefined,
+      date: lastMeeting?.date,
+      entryId: lastMeeting?.id,
     },
     {
       label: 'Ближайшая встреча',
       value: formatMeetingValue(nearestMeeting),
       subValue: nearestMeeting ? formatMeetingListMeta(nearestMeeting) : undefined,
+      date: nearestMeeting?.date,
+      entryId: nearestMeeting?.id,
     },
   ];
 }
@@ -116,15 +137,17 @@ export function getEntryCountsByDate(entries: { date: string }[]): Record<string
   return counts;
 }
 
-export function getDatesWithEntries(entries: { date: string }[]): Set<string> {
-  return new Set(entries.map((entry) => entry.date));
-}
-
-export function getEntriesForDate<T extends { date: string }>(
+export function getEntriesForDate<T extends { date: string; createdAt?: string; startTime?: string }>(
   entries: T[],
   dateKey: string,
 ): T[] {
-  return entries.filter((entry) => entry.date === dateKey);
+  return entries
+    .filter((entry) => entry.date === dateKey)
+    .sort((left, right) => {
+      const leftTime = left.startTime ?? left.createdAt ?? '';
+      const rightTime = right.startTime ?? right.createdAt ?? '';
+      return leftTime.localeCompare(rightTime);
+    });
 }
 
 export function isDateSelectable(date: Date, allowFuture = false): boolean {
@@ -134,6 +157,3 @@ export function isDateSelectable(date: Date, allowFuture = false): boolean {
   return !isFuture(startOfDay(date));
 }
 
-export function isPastDate(date: Date): boolean {
-  return isBefore(startOfDay(date), startOfDay(new Date()));
-}

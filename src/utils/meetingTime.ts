@@ -4,11 +4,32 @@ import type { MeetingEntry } from '@/types/trackers';
 import { formatMeetingDuration } from '@/utils/durationFormat';
 
 const TIME_PATTERN = /^(\d{1,2}):(\d{2})$/;
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Ключ календарного дня `yyyy-MM-dd` без переполнения месяца и числа. */
+export function isDateKey(value: string): boolean {
+  if (!DATE_KEY_PATTERN.test(value)) {
+    return false;
+  }
+
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+/** Локальная дата из ключа `yyyy-MM-dd`. Битый ключ даёт Invalid Date. */
+export function tryParseDateKey(dateKey: string): Date | null {
+  if (!isDateKey(dateKey)) {
+    return null;
+  }
+
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
 
 /** Локальная дата из ключа `yyyy-MM-dd`, без сдвига UTC */
 export function parseDateKey(dateKey: string): Date {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Date(year, (month ?? 1) - 1, day ?? 1);
+  return tryParseDateKey(dateKey) ?? new Date(NaN);
 }
 
 export function parseTimeToMinutes(time?: string): number | null {
@@ -57,7 +78,17 @@ export function timeLabelToDate(time?: string, fallback: Date = new Date()): Dat
 }
 
 export function isPastMeetingDate(dateKey: string, now: Date = new Date()): boolean {
-  return startOfDay(parseDateKey(dateKey)).getTime() < startOfDay(now).getTime();
+  const parsed = tryParseDateKey(dateKey);
+  if (!parsed) {
+    return false;
+  }
+  return startOfDay(parsed).getTime() < startOfDay(now).getTime();
+}
+
+export function isOvernightMeeting(startTime?: string, endTime?: string): boolean {
+  const start = parseTimeToMinutes(startTime);
+  const end = parseTimeToMinutes(endTime);
+  return start != null && end != null && end < start;
 }
 
 export function validateMeetingTimes(
@@ -78,8 +109,8 @@ export function validateMeetingTimes(
     return 'Сначала укажите начало встречи';
   }
 
-  if (start != null && end != null && end <= start) {
-    return 'Конец должен быть позже начала';
+  if (start != null && end != null && end === start) {
+    return 'Конец должен отличаться от начала';
   }
 
   return null;
@@ -88,8 +119,9 @@ export function validateMeetingTimes(
 export function getMeetingDurationSeconds(entry: Pick<MeetingEntry, 'startTime' | 'endTime' | 'durationSeconds'>): number | null {
   const start = parseTimeToMinutes(entry.startTime);
   const end = parseTimeToMinutes(entry.endTime);
-  if (start != null && end != null && end > start) {
-    return (end - start) * 60;
+  if (start != null && end != null && end !== start) {
+    const minutes = end > start ? end - start : 24 * 60 - start + end;
+    return minutes * 60;
   }
 
   if (entry.durationSeconds > 0) {
@@ -101,7 +133,8 @@ export function getMeetingDurationSeconds(entry: Pick<MeetingEntry, 'startTime' 
 
 export function formatMeetingTimeRange(entry: Pick<MeetingEntry, 'startTime' | 'endTime'>): string | undefined {
   if (entry.startTime && entry.endTime) {
-    return `${formatTimeLabel(entry.startTime)}–${formatTimeLabel(entry.endTime)}`;
+    const range = `${formatTimeLabel(entry.startTime)}–${formatTimeLabel(entry.endTime)}`;
+    return isOvernightMeeting(entry.startTime, entry.endTime) ? `${range} (+1)` : range;
   }
 
   if (entry.startTime) {
@@ -123,7 +156,12 @@ export function formatMeetingListMeta(entry: MeetingEntry): string | undefined {
 
 /** Встреча уже закончилась: прошедший день или сегодня, если конец уже прошёл */
 export function isMeetingFinished(entry: MeetingEntry, now: Date = new Date()): boolean {
-  const day = startOfDay(parseDateKey(entry.date));
+  const parsed = tryParseDateKey(entry.date);
+  if (!parsed) {
+    return true;
+  }
+
+  const day = startOfDay(parsed);
   const today = startOfDay(now);
   if (day.getTime() < today.getTime()) {
     return true;
@@ -137,6 +175,10 @@ export function isMeetingFinished(entry: MeetingEntry, now: Date = new Date()): 
     return false;
   }
 
+  if (isOvernightMeeting(entry.startTime, entry.endTime)) {
+    return false;
+  }
+
   return end <= now.getHours() * 60 + now.getMinutes();
 }
 
@@ -144,7 +186,7 @@ function meetingSortMinutes(entry: MeetingEntry, preferEnd: boolean): number {
   const end = parseTimeToMinutes(entry.endTime);
   const start = parseTimeToMinutes(entry.startTime);
   if (preferEnd && end != null) {
-    return end;
+    return isOvernightMeeting(entry.startTime, entry.endTime) ? end + 24 * 60 : end;
   }
   if (start != null) {
     return start;

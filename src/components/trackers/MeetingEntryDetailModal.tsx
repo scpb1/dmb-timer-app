@@ -2,10 +2,8 @@ import { useState } from 'react';
 import {
   Alert,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -14,11 +12,14 @@ import { Feather } from '@expo/vector-icons';
 import { MoodTags } from '@/components/trackers/MoodTags';
 import { PhotoGrid } from '@/components/trackers/PhotoGrid';
 import { PhotoViewerModal } from '@/components/trackers/PhotoViewerModal';
+import { trackerSheetStyles as styles } from '@/components/trackers/trackerSheetStyles';
 import type { MeetingEntry, MeetingMediaItem } from '@/types/trackers';
 import { getMeetingPhotos, getMeetingVideos } from '@/types/trackers';
-import { formatMeetingListMeta } from '@/utils/meetingTime';
-import { colors } from '@/theme/colors';
-import { typography } from '@/theme/typography';
+import { format } from 'date-fns';
+import { ru } from 'date-fns/locale';
+
+import { formatMeetingListMeta, tryParseDateKey } from '@/utils/meetingTime';
+import { useAppTheme } from '@/theme';
 
 interface MeetingEntryDetailModalProps {
   visible: boolean;
@@ -35,6 +36,7 @@ export function MeetingEntryDetailModal({
   onEdit,
   onDelete,
 }: MeetingEntryDetailModalProps) {
+  const theme = useAppTheme();
   const [viewerVisible, setViewerVisible] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [viewerItems, setViewerItems] = useState<MeetingMediaItem[]>([]);
@@ -46,6 +48,8 @@ export function MeetingEntryDetailModal({
   const photos = getMeetingPhotos(entry).map((uri) => ({ uri, type: 'photo' as const }));
   const videos = getMeetingVideos(entry);
   const timeLabel = formatMeetingListMeta(entry);
+  const parsedDate = tryParseDateKey(entry.date);
+  const dateLabel = parsedDate ? format(parsedDate, 'd MMMM yyyy', { locale: ru }) : null;
 
   const handleDelete = () => {
     Alert.alert('Удалить встречу?', 'Запись можно вернуть сразу после удаления', [
@@ -67,29 +71,33 @@ export function MeetingEntryDetailModal({
         <View style={styles.overlay}>
           <Pressable style={styles.backdrop} onPress={onClose} />
 
-          <View style={styles.sheet}>
-            <View style={styles.handle} />
+          <View style={[styles.sheet, { maxHeight: '85%', backgroundColor: theme.background.start }]}>
+            <View style={[styles.handle, { backgroundColor: theme.overlay.border }]} />
 
             <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
               <View style={styles.header}>
-                  <Text style={styles.title} numberOfLines={2}>{entry.title?.trim() || 'Встреча'}</Text>
+                <Text style={[styles.title, { flex: 1, marginRight: 12, color: theme.text.primary }]} numberOfLines={2}>
+                  {entry.title?.trim() || 'Встреча'}
+                </Text>
                 <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть">
-                  <Feather name="x" size={22} color={colors.light.text.primary} />
+                  <Feather name="x" size={22} color={theme.text.primary} />
                 </Pressable>
               </View>
 
-              {timeLabel ? <Text style={styles.duration}>{timeLabel}</Text> : null}
+              <Text style={[styles.duration, { color: theme.text.secondary }]}>
+                {dateLabel ? `${dateLabel}${timeLabel ? ` · ${timeLabel}` : ''}` : timeLabel ?? ''}
+              </Text>
 
               {entry.moods && entry.moods.length > 0 ? (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Настроение</Text>
+                  <Text style={[styles.sectionLabel, { color: theme.text.secondary }]}>Настроение</Text>
                   <MoodTags moods={entry.moods} />
                 </View>
               ) : null}
 
               {photos.length > 0 ? (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Фото</Text>
+                  <Text style={[styles.sectionLabel, { color: theme.text.secondary }]}>Фото</Text>
                   <PhotoGrid
                     items={photos}
                     onItemPress={(index) => {
@@ -103,7 +111,7 @@ export function MeetingEntryDetailModal({
 
               {videos.length > 0 ? (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Видео</Text>
+                  <Text style={[styles.sectionLabel, { color: theme.text.secondary }]}>Видео</Text>
                   <PhotoGrid
                     items={videos}
                     onItemPress={(index) => {
@@ -117,25 +125,25 @@ export function MeetingEntryDetailModal({
 
               {entry.impressions ? (
                 <View style={styles.section}>
-                  <Text style={styles.sectionLabel}>Впечатления о встрече</Text>
-                  <Text style={styles.impressions}>{entry.impressions}</Text>
+                  <Text style={[styles.sectionLabel, { color: theme.text.secondary }]}>Впечатления о встрече</Text>
+                  <Text style={[styles.impressions, { color: theme.text.primary }]}>{entry.impressions}</Text>
                 </View>
               ) : null}
 
               <Pressable
-                style={styles.editButton}
+                style={[styles.editButton, { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border }]}
                 onPress={() => {
                   onEdit(entry);
                   onClose();
                 }}
               >
-                <Feather name="edit-2" size={18} color={colors.light.text.primary} />
-                <Text style={styles.editButtonText}>Изменить встречу</Text>
+                <Feather name="edit-2" size={18} color={theme.text.primary} />
+                <Text style={[styles.editButtonText, { color: theme.text.primary }]}>Изменить встречу</Text>
               </Pressable>
 
               <Pressable style={styles.deleteButton} onPress={handleDelete}>
-                <Feather name="trash-2" size={18} color={colors.light.text.accent} />
-                <Text style={styles.deleteButtonText}>Удалить встречу</Text>
+                <Feather name="trash-2" size={18} color={theme.text.accent} />
+                <Text style={[styles.deleteButtonText, { color: theme.text.accent }]}>Удалить встречу</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -151,96 +159,3 @@ export function MeetingEntryDetailModal({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  },
-  sheet: {
-    maxHeight: '85%',
-    backgroundColor: colors.light.background.start,
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(167, 154, 138, 0.4)',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    gap: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  title: {
-    flex: 1,
-    marginRight: 12,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 22,
-    color: colors.light.text.primary,
-  },
-  duration: {
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 18,
-    color: colors.light.text.secondary,
-  },
-  section: {
-    gap: 8,
-  },
-  sectionLabel: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.secondary,
-  },
-  impressions: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    color: colors.light.text.primary,
-    lineHeight: 22,
-  },
-  editButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingVertical: 12,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.5)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
-  },
-  editButtonText: {
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 15,
-    color: colors.light.text.primary,
-  },
-  deleteButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingVertical: 12,
-  },
-  deleteButtonText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    color: colors.light.text.accent,
-  },
-});

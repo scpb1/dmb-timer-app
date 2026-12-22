@@ -6,7 +6,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -15,14 +14,20 @@ import { format } from 'date-fns';
 import { Feather } from '@expo/vector-icons';
 
 import { DatePicker } from '@/components/common/DatePicker';
+import { CallAudioRecorder } from '@/components/trackers/CallAudioRecorder';
 import { CallDurationInput } from '@/components/trackers/CallDurationInput';
 import { MoodPicker } from '@/components/trackers/MoodPicker';
+import { trackerSheetStyles as styles } from '@/components/trackers/trackerSheetStyles';
 import type { CallEntryInput } from '@/hooks/useCallTracker';
-import type { CallEntry, TrackerMood } from '@/types/trackers';
-import { parseDateKey } from '@/utils/meetingTime';
-import { pickAudioFile } from '@/utils/pickAudioFile';
-import { colors } from '@/theme/colors';
-import { typography } from '@/theme/typography';
+import {
+  TRACKER_IMPRESSIONS_MAX_LENGTH,
+  TRACKER_TITLE_MAX_LENGTH,
+  type CallEntry,
+  type TrackerMood,
+} from '@/types/trackers';
+import { tryParseDateKey } from '@/utils/meetingTime';
+import { isAudioPickerAvailable, pickAudioFile } from '@/utils/pickAudioFile';
+import { useAppTheme } from '@/theme';
 
 interface CallEntryFormModalProps {
   visible: boolean;
@@ -32,6 +37,14 @@ interface CallEntryFormModalProps {
   onSave: (date: string, input: CallEntryInput) => Promise<boolean>;
 }
 
+function splitDuration(totalSeconds: number): { hours: number; minutes: number; seconds: number } {
+  return {
+    hours: Math.floor(totalSeconds / 3600),
+    minutes: Math.floor((totalSeconds % 3600) / 60),
+    seconds: totalSeconds % 60,
+  };
+}
+
 export function CallEntryFormModal({
   visible,
   date,
@@ -39,7 +52,9 @@ export function CallEntryFormModal({
   onClose,
   onSave,
 }: CallEntryFormModalProps) {
+  const theme = useAppTheme();
   const [entryDate, setEntryDate] = useState(date);
+  const [hours, setHours] = useState(0);
   const [minutes, setMinutes] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [title, setTitle] = useState('');
@@ -48,6 +63,7 @@ export function CallEntryFormModal({
   const [audioUri, setAudioUri] = useState<string | undefined>();
   const [audioName, setAudioName] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
+  const pickerAvailable = isAudioPickerAvailable();
 
   useEffect(() => {
     if (!visible) {
@@ -55,9 +71,11 @@ export function CallEntryFormModal({
     }
 
     if (entry) {
+      const parts = splitDuration(entry.durationSeconds);
       setEntryDate(entry.date);
-      setMinutes(Math.floor(entry.durationSeconds / 60));
-      setSeconds(entry.durationSeconds % 60);
+      setHours(parts.hours);
+      setMinutes(parts.minutes);
+      setSeconds(parts.seconds);
       setTitle(entry.title ?? '');
       setMoods(entry.moods ?? []);
       setImpressions(entry.impressions ?? '');
@@ -68,6 +86,7 @@ export function CallEntryFormModal({
     }
 
     setEntryDate(date);
+    setHours(0);
     setMinutes(0);
     setSeconds(0);
     setTitle('');
@@ -77,6 +96,29 @@ export function CallEntryFormModal({
     setAudioName(undefined);
     setIsSaving(false);
   }, [visible, entry, date]);
+
+  const isDirty = entry
+    ? entryDate !== entry.date ||
+      hours * 3600 + minutes * 60 + seconds !== entry.durationSeconds ||
+      title !== (entry.title ?? '') ||
+      impressions !== (entry.impressions ?? '') ||
+      audioUri !== entry.audioUri ||
+      moods.join() !== (entry.moods ?? []).join()
+    : Boolean(title || impressions || audioUri || moods.length || hours || minutes || seconds);
+
+  const requestClose = () => {
+    if (isSaving) {
+      return;
+    }
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    Alert.alert('Закрыть без сохранения?', 'Введённые данные пропадут', [
+      { text: 'Остаться', style: 'cancel' },
+      { text: 'Закрыть', style: 'destructive', onPress: onClose },
+    ]);
+  };
 
   const attachAudio = async () => {
     const picked = await pickAudioFile();
@@ -88,7 +130,7 @@ export function CallEntryFormModal({
   };
 
   const handleSave = async () => {
-    const durationSeconds = minutes * 60 + seconds;
+    const durationSeconds = hours * 3600 + minutes * 60 + seconds;
     if (durationSeconds <= 0) {
       Alert.alert('Укажите длительность', 'Длительность звонка должна быть больше 0');
       return;
@@ -113,15 +155,15 @@ export function CallEntryFormModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={requestClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <Pressable style={styles.backdrop} onPress={onClose} />
+        <Pressable style={styles.backdrop} onPress={requestClose} />
 
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
+        <View style={[styles.sheet, { maxHeight: '90%', backgroundColor: theme.background.start }]}>
+          <View style={[styles.handle, { backgroundColor: theme.overlay.border }]} />
 
           <ScrollView
             contentContainerStyle={styles.content}
@@ -130,74 +172,120 @@ export function CallEntryFormModal({
           >
             <View style={styles.header}>
               <View>
-                <Text style={styles.title}>{entry ? 'Изменить звонок' : 'Новый звонок'}</Text>
+                <Text style={[styles.title, { color: theme.text.primary }]}>
+                  {entry ? 'Изменить звонок' : 'Новый звонок'}
+                </Text>
               </View>
-              <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть">
-                <Feather name="x" size={22} color={colors.light.text.primary} />
+              <Pressable onPress={requestClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть">
+                <Feather name="x" size={22} color={theme.text.primary} />
               </Pressable>
             </View>
 
             <DatePicker
               label="Дата"
-              value={parseDateKey(entryDate)}
+              value={tryParseDateKey(entryDate)}
               onChange={(next) => setEntryDate(format(next, 'yyyy-MM-dd'))}
               maximumDate={new Date()}
-              labelStyle={styles.datePickerLabel}
-              buttonStyle={styles.datePickerButton}
+              labelStyle={[styles.datePickerLabel, { color: theme.text.secondary }]}
+              buttonStyle={[styles.datePickerButton, { backgroundColor: theme.overlay.fill }]}
               buttonTextStyle={styles.datePickerButtonText}
             />
 
             <CallDurationInput
+              hours={hours}
               minutes={minutes}
               seconds={seconds}
+              onChangeHours={setHours}
               onChangeMinutes={setMinutes}
               onChangeSeconds={setSeconds}
             />
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Название</Text>
+              <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>Название</Text>
               <TextInput
-                style={styles.titleInput}
+                style={[
+                  styles.titleInput,
+                  {
+                    borderColor: theme.input.border,
+                    color: theme.text.primary,
+                    backgroundColor: theme.overlay.fill,
+                  },
+                ]}
                 value={title}
                 onChangeText={setTitle}
                 placeholder="Как назвать звонок?"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
+                maxLength={TRACKER_TITLE_MAX_LENGTH}
               />
             </View>
 
             <MoodPicker value={moods} onChange={setMoods} />
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Аудиозапись</Text>
-              <Pressable style={styles.attachButton} onPress={attachAudio}>
-                <Feather name="paperclip" size={18} color={colors.light.text.primary} />
-                <Text style={styles.attachButtonText}>{audioName ?? 'Прикрепить файл'}</Text>
-              </Pressable>
+              <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>Аудиозапись</Text>
+              <View style={{ gap: 10 }}>
+                <CallAudioRecorder
+                  onRecorded={(uri, name) => {
+                    setAudioUri(uri);
+                    setAudioName(name);
+                  }}
+                />
+                {pickerAvailable ? (
+                  <Pressable
+                    style={[
+                      styles.attachButton,
+                      { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                    ]}
+                    onPress={attachAudio}
+                  >
+                    <Feather name="paperclip" size={18} color={theme.text.primary} />
+                    <Text style={[styles.attachButtonText, { color: theme.text.primary, maxWidth: 220 }]}>
+                      {audioName ?? 'Прикрепить файл'}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>
+                    Можно записать звук с микрофона. Прикрепить готовый файл в этой сборке нельзя.
+                  </Text>
+                )}
+              </View>
               {audioUri ? (
                 <Pressable onPress={() => { setAudioUri(undefined); setAudioName(undefined); }}>
-                  <Text style={styles.removeAudio}>Убрать аудио</Text>
+                  <Text style={{ color: theme.text.accent, fontSize: 13 }}>Убрать аудио</Text>
                 </Pressable>
               ) : null}
             </View>
 
             <View style={styles.field}>
-              <Text style={styles.fieldLabel}>Впечатления о звонке</Text>
+              <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>Впечатления о звонке</Text>
               <TextInput
-                style={styles.textArea}
+                style={[
+                  styles.textArea,
+                  {
+                    borderColor: theme.input.border,
+                    color: theme.text.primary,
+                    backgroundColor: theme.overlay.fill,
+                  },
+                ]}
                 value={impressions}
                 onChangeText={setImpressions}
                 placeholder="Как прошёл звонок?"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
                 multiline
+                maxLength={TRACKER_IMPRESSIONS_MAX_LENGTH}
               />
             </View>
 
             <Pressable
-              style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
+              style={[
+                styles.saveButton,
+                { backgroundColor: theme.text.primary },
+                isSaving && styles.saveButtonDisabled,
+              ]}
               onPress={handleSave}
               disabled={isSaving}
             >
-              <Text style={styles.saveButtonText}>
+              <Text style={[styles.saveButtonText, { color: theme.background.start }]}>
                 {isSaving ? 'Сохранение…' : 'Сохранить'}
               </Text>
             </Pressable>
@@ -207,133 +295,3 @@ export function CallEntryFormModal({
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  },
-  sheet: {
-    maxHeight: '90%',
-    backgroundColor: colors.light.background.start,
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(167, 154, 138, 0.4)',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    gap: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-  },
-  title: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 22,
-    color: colors.light.text.primary,
-  },
-  datePickerLabel: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.secondary,
-    textAlign: 'left',
-    fontWeight: '400',
-    marginBottom: 8,
-  },
-  datePickerButton: {
-    marginHorizontal: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-    paddingVertical: 10,
-  },
-  datePickerButtonText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    textAlign: 'left',
-  },
-  field: {
-    gap: 8,
-  },
-  fieldLabel: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.secondary,
-  },
-  titleInput: {
-    borderWidth: 1,
-    borderColor: colors.light.input.border,
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    color: colors.light.text.primary,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-  },
-  attachButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.5)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
-  },
-  attachButtonText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.primary,
-    maxWidth: 220,
-  },
-  removeAudio: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 13,
-    color: colors.light.text.accent,
-  },
-  textArea: {
-    minHeight: 88,
-    borderWidth: 1,
-    borderColor: colors.light.input.border,
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.primary,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-    textAlignVertical: 'top',
-  },
-  saveButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.light.text.primary,
-    borderRadius: 4,
-    paddingVertical: 14,
-  },
-  saveButtonDisabled: {
-    opacity: 0.6,
-  },
-  saveButtonText: {
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 16,
-    color: colors.light.background.start,
-  },
-});

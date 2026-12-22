@@ -6,12 +6,11 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { format } from 'date-fns';
+import { addYears, format } from 'date-fns';
 import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
 
@@ -20,13 +19,21 @@ import { MeetingTimeRangeInput } from '@/components/trackers/MeetingTimeRangeInp
 import { MoodPicker } from '@/components/trackers/MoodPicker';
 import { PhotoGrid } from '@/components/trackers/PhotoGrid';
 import { PhotoViewerModal } from '@/components/trackers/PhotoViewerModal';
+import { trackerSheetStyles as styles } from '@/components/trackers/trackerSheetStyles';
 import type { MeetingEntryInput } from '@/hooks/useMeetingTracker';
-import type { MeetingEntry, MeetingMediaItem, TrackerMood } from '@/types/trackers';
+import {
+  MEETING_PHOTO_LIMIT,
+  MEETING_VIDEO_LIMIT,
+  TRACKER_IMPRESSIONS_MAX_LENGTH,
+  TRACKER_TITLE_MAX_LENGTH,
+  type MeetingEntry,
+  type MeetingMediaItem,
+  type TrackerMood,
+} from '@/types/trackers';
 import { getMeetingPhotos, getMeetingVideos } from '@/types/trackers';
-import { getMeetingDurationSeconds, parseDateKey, validateMeetingTimes } from '@/utils/meetingTime';
+import { getMeetingDurationSeconds, tryParseDateKey, validateMeetingTimes } from '@/utils/meetingTime';
 import { pickImageAssets } from '@/utils/pickImageAssets';
-import { colors } from '@/theme/colors';
-import { typography } from '@/theme/typography';
+import { useAppTheme } from '@/theme';
 
 interface MeetingEntryFormModalProps {
   visible: boolean;
@@ -43,6 +50,7 @@ export function MeetingEntryFormModal({
   onClose,
   onSave,
 }: MeetingEntryFormModalProps) {
+  const theme = useAppTheme();
   const [entryDate, setEntryDate] = useState(date);
   const [startTime, setStartTime] = useState<string | undefined>();
   const [endTime, setEndTime] = useState<string | undefined>();
@@ -87,7 +95,37 @@ export function MeetingEntryFormModal({
     setViewerVisible(false);
   }, [visible, entry, date]);
 
+  const isDirty = entry
+    ? entryDate !== entry.date ||
+      startTime !== entry.startTime ||
+      endTime !== entry.endTime ||
+      title !== (entry.title ?? '') ||
+      impressions !== (entry.impressions ?? '') ||
+      photos.map((item) => item.uri).join() !== getMeetingPhotos(entry).join() ||
+      videos.map((item) => item.uri).join() !== getMeetingVideos(entry).map((item) => item.uri).join() ||
+      moods.join() !== (entry.moods ?? []).join()
+    : Boolean(title || impressions || photos.length || videos.length || moods.length || startTime || endTime);
+
+  const requestClose = () => {
+    if (isSaving) {
+      return;
+    }
+    if (!isDirty) {
+      onClose();
+      return;
+    }
+    Alert.alert('Закрыть без сохранения?', 'Введённые данные пропадут', [
+      { text: 'Остаться', style: 'cancel' },
+      { text: 'Закрыть', style: 'destructive', onPress: onClose },
+    ]);
+  };
+
   const pickPhotosFromLibrary = async () => {
+    const remaining = MEETING_PHOTO_LIMIT - photos.length;
+    if (remaining <= 0) {
+      Alert.alert('Лимит фото', `Можно прикрепить не больше ${MEETING_PHOTO_LIMIT} фото`);
+      return;
+    }
     const assets = await pickImageAssets({
       source: 'library',
       deniedMessage: 'Разрешите доступ к галерее',
@@ -95,7 +133,7 @@ export function MeetingEntryFormModal({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsMultipleSelection: true,
         quality: 0.8,
-        selectionLimit: 0,
+        selectionLimit: remaining,
       },
     });
     if (!assets) {
@@ -103,11 +141,15 @@ export function MeetingEntryFormModal({
     }
     setPhotos((current) => [
       ...current,
-      ...assets.map((asset) => ({ uri: asset.uri, type: 'photo' as const })),
+      ...assets.slice(0, remaining).map((asset) => ({ uri: asset.uri, type: 'photo' as const })),
     ]);
   };
 
   const pickPhotoFromCamera = async () => {
+    if (photos.length >= MEETING_PHOTO_LIMIT) {
+      Alert.alert('Лимит фото', `Можно прикрепить не больше ${MEETING_PHOTO_LIMIT} фото`);
+      return;
+    }
     const assets = await pickImageAssets({
       source: 'camera',
       deniedMessage: 'Разрешите доступ к камере',
@@ -124,6 +166,11 @@ export function MeetingEntryFormModal({
   };
 
   const pickVideosFromLibrary = async () => {
+    const remaining = MEETING_VIDEO_LIMIT - videos.length;
+    if (remaining <= 0) {
+      Alert.alert('Лимит видео', `Можно прикрепить не больше ${MEETING_VIDEO_LIMIT} видео`);
+      return;
+    }
     const assets = await pickImageAssets({
       source: 'library',
       deniedMessage: 'Разрешите доступ к галерее',
@@ -131,7 +178,7 @@ export function MeetingEntryFormModal({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
         allowsMultipleSelection: true,
         quality: 0.8,
-        selectionLimit: 0,
+        selectionLimit: remaining,
         videoMaxDuration: 600,
       },
     });
@@ -140,11 +187,15 @@ export function MeetingEntryFormModal({
     }
     setVideos((current) => [
       ...current,
-      ...assets.map((asset) => ({ uri: asset.uri, type: 'video' as const })),
+      ...assets.slice(0, remaining).map((asset) => ({ uri: asset.uri, type: 'video' as const })),
     ]);
   };
 
   const pickVideoFromCamera = async () => {
+    if (videos.length >= MEETING_VIDEO_LIMIT) {
+      Alert.alert('Лимит видео', `Можно прикрепить не больше ${MEETING_VIDEO_LIMIT} видео`);
+      return;
+    }
     const assets = await pickImageAssets({
       source: 'camera',
       deniedMessage: 'Разрешите доступ к камере',
@@ -203,15 +254,15 @@ export function MeetingEntryFormModal({
 
   return (
     <>
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Modal visible={visible} transparent animationType="slide" onRequestClose={requestClose}>
         <KeyboardAvoidingView
           style={styles.overlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <Pressable style={styles.backdrop} onPress={onClose} />
+          <Pressable style={styles.backdrop} onPress={requestClose} />
 
-          <View style={styles.sheet}>
-            <View style={styles.handle} />
+          <View style={[styles.sheet, { maxHeight: '92%', backgroundColor: theme.background.start }]}>
+            <View style={[styles.handle, { backgroundColor: theme.overlay.border }]} />
 
             <ScrollView
               contentContainerStyle={styles.content}
@@ -220,16 +271,18 @@ export function MeetingEntryFormModal({
             >
               <View style={styles.header}>
                 <View>
-                  <Text style={styles.title}>{entry ? 'Изменить встречу' : 'Новая встреча'}</Text>
+                  <Text style={[styles.title, { color: theme.text.primary }]}>
+                    {entry ? 'Изменить встречу' : 'Новая встреча'}
+                  </Text>
                 </View>
-                <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть">
-                  <Feather name="x" size={22} color={colors.light.text.primary} />
+                <Pressable onPress={requestClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Закрыть">
+                  <Feather name="x" size={22} color={theme.text.primary} />
                 </Pressable>
               </View>
 
               <DatePicker
                 label="Дата"
-                value={parseDateKey(entryDate)}
+                value={tryParseDateKey(entryDate)}
                 onChange={(next) => {
                   const nextDate = format(next, 'yyyy-MM-dd');
                   setEntryDate(nextDate);
@@ -237,8 +290,9 @@ export function MeetingEntryFormModal({
                     setEndTime(undefined);
                   }
                 }}
-                labelStyle={styles.datePickerLabel}
-                buttonStyle={styles.datePickerButton}
+                maximumDate={addYears(new Date(), 2)}
+                labelStyle={[styles.datePickerLabel, { color: theme.text.secondary }]}
+                buttonStyle={[styles.datePickerButton, { backgroundColor: theme.overlay.fill }]}
                 buttonTextStyle={styles.datePickerButtonText}
               />
 
@@ -251,28 +305,50 @@ export function MeetingEntryFormModal({
               />
 
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Название</Text>
+                <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>Название</Text>
                 <TextInput
-                  style={styles.titleInput}
+                  style={[
+                    styles.titleInput,
+                    {
+                      borderColor: theme.input.border,
+                      color: theme.text.primary,
+                      backgroundColor: theme.overlay.fill,
+                    },
+                  ]}
                   value={title}
                   onChangeText={setTitle}
                   placeholder="Как назвать встречу?"
-                  placeholderTextColor={colors.light.input.placeholder}
+                  placeholderTextColor={theme.input.placeholder}
+                  maxLength={TRACKER_TITLE_MAX_LENGTH}
                 />
               </View>
 
               <MoodPicker value={moods} onChange={setMoods} />
 
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Фото</Text>
-                <View style={styles.mediaButtons}>
-                  <Pressable style={styles.attachButton} onPress={pickPhotosFromLibrary}>
-                    <Feather name="image" size={18} color={colors.light.text.primary} />
-                    <Text style={styles.attachButtonText}>Галерея</Text>
+                <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>
+                  Фото · {photos.length} из {MEETING_PHOTO_LIMIT}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Pressable
+                    style={[
+                      styles.attachButton,
+                      { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                    ]}
+                    onPress={pickPhotosFromLibrary}
+                  >
+                    <Feather name="image" size={18} color={theme.text.primary} />
+                    <Text style={[styles.attachButtonText, { color: theme.text.primary }]}>Галерея</Text>
                   </Pressable>
-                  <Pressable style={styles.attachButton} onPress={pickPhotoFromCamera}>
-                    <Feather name="camera" size={18} color={colors.light.text.primary} />
-                    <Text style={styles.attachButtonText}>Камера</Text>
+                  <Pressable
+                    style={[
+                      styles.attachButton,
+                      { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                    ]}
+                    onPress={pickPhotoFromCamera}
+                  >
+                    <Feather name="camera" size={18} color={theme.text.primary} />
+                    <Text style={[styles.attachButtonText, { color: theme.text.primary }]}>Камера</Text>
                   </Pressable>
                 </View>
                 <PhotoGrid
@@ -284,15 +360,29 @@ export function MeetingEntryFormModal({
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Видео</Text>
-                <View style={styles.mediaButtons}>
-                  <Pressable style={styles.attachButton} onPress={pickVideosFromLibrary}>
-                    <Feather name="video" size={18} color={colors.light.text.primary} />
-                    <Text style={styles.attachButtonText}>Галерея</Text>
+                <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>
+                  Видео · {videos.length} из {MEETING_VIDEO_LIMIT}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Pressable
+                    style={[
+                      styles.attachButton,
+                      { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                    ]}
+                    onPress={pickVideosFromLibrary}
+                  >
+                    <Feather name="video" size={18} color={theme.text.primary} />
+                    <Text style={[styles.attachButtonText, { color: theme.text.primary }]}>Галерея</Text>
                   </Pressable>
-                  <Pressable style={styles.attachButton} onPress={pickVideoFromCamera}>
-                    <Feather name="camera" size={18} color={colors.light.text.primary} />
-                    <Text style={styles.attachButtonText}>Камера</Text>
+                  <Pressable
+                    style={[
+                      styles.attachButton,
+                      { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                    ]}
+                    onPress={pickVideoFromCamera}
+                  >
+                    <Feather name="camera" size={18} color={theme.text.primary} />
+                    <Text style={[styles.attachButtonText, { color: theme.text.primary }]}>Камера</Text>
                   </Pressable>
                 </View>
                 <PhotoGrid
@@ -304,23 +394,35 @@ export function MeetingEntryFormModal({
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.fieldLabel}>Впечатления о встрече</Text>
+                <Text style={[styles.fieldLabel, { color: theme.text.secondary }]}>Впечатления о встрече</Text>
                 <TextInput
-                  style={styles.textArea}
+                  style={[
+                    styles.textArea,
+                    {
+                      borderColor: theme.input.border,
+                      color: theme.text.primary,
+                      backgroundColor: theme.overlay.fill,
+                    },
+                  ]}
                   value={impressions}
                   onChangeText={setImpressions}
                   placeholder="Как прошла встреча?"
-                  placeholderTextColor={colors.light.input.placeholder}
+                  placeholderTextColor={theme.input.placeholder}
                   multiline
+                  maxLength={TRACKER_IMPRESSIONS_MAX_LENGTH}
                 />
               </View>
 
               <Pressable
-                style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
+                style={[
+                  styles.saveButton,
+                  { backgroundColor: theme.text.primary },
+                  isSaving && styles.saveButtonDisabled,
+                ]}
                 onPress={handleSave}
                 disabled={isSaving}
               >
-                <Text style={styles.saveButtonText}>
+                <Text style={[styles.saveButtonText, { color: theme.background.start }]}>
                   {isSaving ? 'Сохранение…' : 'Сохранить'}
                 </Text>
               </Pressable>
@@ -338,130 +440,3 @@ export function MeetingEntryFormModal({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  },
-  sheet: {
-    maxHeight: '92%',
-    backgroundColor: colors.light.background.start,
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(167, 154, 138, 0.4)',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    gap: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-  },
-  title: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 22,
-    color: colors.light.text.primary,
-  },
-  datePickerLabel: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.secondary,
-    textAlign: 'left',
-    fontWeight: '400',
-    marginBottom: 8,
-  },
-  datePickerButton: {
-    marginHorizontal: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-    paddingVertical: 10,
-  },
-  datePickerButtonText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    textAlign: 'left',
-  },
-  field: {
-    gap: 8,
-  },
-  fieldLabel: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.secondary,
-  },
-  titleInput: {
-    borderWidth: 1,
-    borderColor: colors.light.input.border,
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 15,
-    color: colors.light.text.primary,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-  },
-  mediaButtons: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  attachButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.5)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
-  },
-  attachButtonText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.primary,
-  },
-  textArea: {
-    minHeight: 88,
-    borderWidth: 1,
-    borderColor: colors.light.input.border,
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.primary,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
-    textAlignVertical: 'top',
-  },
-  saveButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.light.text.primary,
-    borderRadius: 4,
-    paddingVertical: 14,
-  },
-  saveButtonDisabled: {
-    opacity: 0.6,
-  },
-  saveButtonText: {
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 16,
-    color: colors.light.background.start,
-  },
-});

@@ -129,6 +129,13 @@ export interface MeetingEntry {
 }
 
 export const TRACKER_STORAGE_VERSION = 1;
+export const TRACKER_TITLE_MAX_LENGTH = 80;
+export const TRACKER_IMPRESSIONS_MAX_LENGTH = 2000;
+export const TRACKER_MOOD_LIMIT = 3;
+export const CALL_DURATION_MAX_SECONDS = 999 * 60 + 59;
+export const MEETING_PHOTO_LIMIT = 12;
+export const MEETING_VIDEO_LIMIT = 3;
+export const MEETING_VIDEO_MAX_BYTES = 80 * 1024 * 1024;
 
 export interface CallsStorage {
   version?: number;
@@ -153,17 +160,25 @@ export function getMoodMeta(moodId: TrackerMood) {
   return TRACKER_MOODS.find((item) => item.id === moodId);
 }
 
+const TRACKER_MOOD_IDS = new Set<string>(TRACKER_MOODS.map((item) => item.id));
+
+export function isTrackerMood(value: unknown): value is TrackerMood {
+  return typeof value === 'string' && TRACKER_MOOD_IDS.has(value);
+}
+
 export function normalizeMoods(
   moods?: TrackerMood[],
   legacyMood?: TrackerMood,
 ): TrackerMood[] | undefined {
-  if (moods && moods.length > 0) {
-    return moods;
+  const source = moods && moods.length > 0 ? moods : legacyMood ? [legacyMood] : [];
+  const unique: TrackerMood[] = [];
+  for (const mood of source) {
+    if (!isTrackerMood(mood) || unique.includes(mood)) {
+      continue;
+    }
+    unique.push(mood);
   }
-  if (legacyMood) {
-    return [legacyMood];
-  }
-  return undefined;
+  return unique.length > 0 ? unique : undefined;
 }
 
 export function getMeetingPhotos(entry: MeetingEntry): string[] {

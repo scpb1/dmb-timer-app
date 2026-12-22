@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MoodIcon } from '@/components/trackers/MoodIcon';
-import { TRACKER_MOODS, type TrackerMood } from '@/types/trackers';
-import { colors } from '@/theme/colors';
+import { TRACKER_MOOD_LIMIT, TRACKER_MOODS, type TrackerMood } from '@/types/trackers';
+import { useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface MoodPickerProps {
@@ -11,9 +11,13 @@ interface MoodPickerProps {
 }
 
 export function MoodPicker({ value, onChange }: MoodPickerProps) {
+  const theme = useAppTheme();
   const toggleMood = (moodId: TrackerMood) => {
     if (value.includes(moodId)) {
       onChange(value.filter((item) => item !== moodId));
+      return;
+    }
+    if (value.length >= TRACKER_MOOD_LIMIT) {
       return;
     }
     onChange([...value, moodId]);
@@ -21,7 +25,7 @@ export function MoodPicker({ value, onChange }: MoodPickerProps) {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>Настроение</Text>
+      <Text style={[styles.label, { color: theme.text.secondary }]}>Настроение · до {TRACKER_MOOD_LIMIT}</Text>
       <View style={styles.grid}>
         {TRACKER_MOODS.map((mood) => {
           const isSelected = value.includes(mood.id);
@@ -32,8 +36,8 @@ export function MoodPicker({ value, onChange }: MoodPickerProps) {
               style={[
                 styles.chip,
                 {
-                  borderColor: isSelected ? mood.color : 'rgba(167, 154, 138, 0.3)',
-                  backgroundColor: isSelected ? mood.bgColor : 'rgba(255, 255, 255, 0.5)',
+                  borderColor: isSelected ? mood.color : theme.overlay.border,
+                  backgroundColor: isSelected ? mood.bgColor : theme.overlay.fill,
                 },
                 isSelected && styles.chipSelected,
               ]}
@@ -46,6 +50,7 @@ export function MoodPicker({ value, onChange }: MoodPickerProps) {
               <Text
                 style={[
                   styles.chipText,
+                  { color: theme.text.primary },
                   isSelected && { color: mood.color, fontFamily: typography.fontFamily.sansBold },
                 ]}
               >
@@ -66,7 +71,6 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
   },
   grid: {
     flexDirection: 'row',
@@ -88,6 +92,5 @@ const styles = StyleSheet.create({
   chipText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.primary,
   },
 });

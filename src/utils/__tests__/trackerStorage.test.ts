@@ -1,12 +1,18 @@
-import { DEFAULT_CALLS_STORAGE, DEFAULT_MEETINGS_STORAGE } from '@/types/trackers';
-import { parseCallsStorage, parseMeetingsStorage } from '@/utils/trackerStorage';
+import { DEFAULT_CALLS_STORAGE } from '@/types/trackers';
+import { parseCallsStorage, parseMeetingsStorage, TrackerStorageError } from '@/utils/trackerStorage';
 
 describe('tracker storage parsers', () => {
-  it('битый JSON звонков и встреч становится пустым списком', () => {
+  it('пустой ключ даёт пустой список, битый JSON больше не маскируется под пустоту', () => {
     expect(parseCallsStorage(null)).toEqual(DEFAULT_CALLS_STORAGE);
-    expect(parseCallsStorage('{')).toEqual(DEFAULT_CALLS_STORAGE);
-    expect(parseCallsStorage(JSON.stringify({ entries: null }))).toEqual(DEFAULT_CALLS_STORAGE);
-    expect(parseMeetingsStorage('[]')).toEqual(DEFAULT_MEETINGS_STORAGE);
+    expect(() => parseCallsStorage('{')).toThrow(TrackerStorageError);
+    expect(() => parseCallsStorage(JSON.stringify({ entries: null }))).toThrow(TrackerStorageError);
+    expect(() => parseMeetingsStorage('[]')).toThrow(TrackerStorageError);
+  });
+
+  it('неизвестная версия не читается как текущая схема', () => {
+    expect(() =>
+      parseCallsStorage(JSON.stringify({ version: 2, entries: [] })),
+    ).toThrow(TrackerStorageError);
   });
 
   it('переносит старое настроение и заметку звонка', () => {
@@ -46,5 +52,15 @@ describe('tracker storage parsers', () => {
     );
     expect(parsed.entries[0]?.mediaItems).toEqual([{ uri: 'file://photo.jpg', type: 'photo' }]);
     expect(parsed.entries[0]?.moods).toEqual(['sad']);
+  });
+
+  it('битая дата в записи не проходит разбор', () => {
+    expect(() =>
+      parseCallsStorage(
+        JSON.stringify({
+          entries: [{ id: 'call-1', date: '2026-13-40', durationSeconds: 10, createdAt: 'x' }],
+        }),
+      ),
+    ).toThrow(TrackerStorageError);
   });
 });

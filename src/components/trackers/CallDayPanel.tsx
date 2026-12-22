@@ -9,9 +9,9 @@ import { MoodTags } from '@/components/trackers/MoodTags';
 import type { CallEntryInput } from '@/hooks/useCallTracker';
 import type { CallEntry } from '@/types/trackers';
 import { formatCallDuration } from '@/utils/durationFormat';
-import { parseDateKey } from '@/utils/meetingTime';
+import { tryParseDateKey } from '@/utils/meetingTime';
 import { getEntriesForDate } from '@/utils/trackerCalculations';
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface CallDayPanelProps {
@@ -33,10 +33,12 @@ export function CallDayPanel({
   onEntryPress,
   onEditHandled,
 }: CallDayPanelProps) {
+  const theme = useAppTheme();
   const [formVisible, setFormVisible] = useState(false);
 
   const dayEntries = useMemo(() => getEntriesForDate(entries, date), [entries, date]);
-  const formattedDate = format(parseDateKey(date), 'd MMMM yyyy', { locale: ru });
+  const parsedDate = tryParseDateKey(date);
+  const formattedDate = parsedDate ? format(parsedDate, 'd MMMM yyyy', { locale: ru }) : date;
 
   useEffect(() => {
     if (editingEntry) {
@@ -63,35 +65,37 @@ export function CallDayPanel({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.dateTitle}>{formattedDate}</Text>
-      <Text style={styles.sectionTitle}>Звонки за день</Text>
+      <Text style={[styles.dateTitle, { color: theme.text.primary }]}>{formattedDate}</Text>
+      <Text style={[styles.sectionTitle, { color: theme.text.secondary }]}>Звонки за день</Text>
 
       {dayEntries.length === 0 ? (
-        <Text style={styles.emptyText}>Нет записей за этот день</Text>
+        <Text style={[styles.emptyText, { color: theme.text.secondary }]}>Нет записей за этот день</Text>
       ) : (
         <View style={styles.list}>
           {dayEntries.map((entry, index) => (
             <Pressable
               key={entry.id}
-              style={styles.card}
+              style={[styles.card, { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border }]}
               onPress={() => onEntryPress(entry)}
             >
               <View style={styles.cardHeader}>
-                <Text style={styles.cardTitle} numberOfLines={2}>
+                <Text style={[styles.cardTitle, { color: theme.text.primary }]} numberOfLines={2}>
                   {entry.title?.trim() || `Звонок ${index + 1}`}
                 </Text>
-                <Text style={styles.cardDuration}>{formatCallDuration(entry.durationSeconds)}</Text>
+                <Text style={[styles.cardDuration, { color: theme.text.secondary }]}>
+                  {formatCallDuration(entry.durationSeconds)}
+                </Text>
               </View>
               <MoodTags moods={entry.moods} compact />
               {entry.impressions ? (
-                <Text style={styles.cardPreview} numberOfLines={2}>
+                <Text style={[styles.cardPreview, { color: theme.text.primary }]} numberOfLines={2}>
                   {entry.impressions}
                 </Text>
               ) : null}
               {entry.audioUri ? (
                 <View style={styles.metaItem}>
-                  <Feather name="music" size={14} color={colors.light.text.secondary} />
-                  <Text style={styles.metaText}>Аудио</Text>
+                  <Feather name="music" size={14} color={theme.text.secondary} />
+                  <Text style={[styles.metaText, { color: theme.text.secondary }]}>Аудио</Text>
                 </View>
               ) : null}
             </Pressable>
@@ -99,9 +103,12 @@ export function CallDayPanel({
         </View>
       )}
 
-      <Pressable style={styles.addButton} onPress={openCreate}>
-        <Feather name="plus" size={18} color={colors.light.text.primary} />
-        <Text style={styles.addButtonText}>Добавить звонок</Text>
+      <Pressable
+        style={[styles.addButton, { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border }]}
+        onPress={openCreate}
+      >
+        <Feather name="plus" size={18} color={theme.text.primary} />
+        <Text style={[styles.addButtonText, { color: theme.text.primary }]}>Добавить звонок</Text>
       </Pressable>
 
       <CallEntryFormModal
@@ -122,28 +129,23 @@ const styles = StyleSheet.create({
   dateTitle: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 20,
-    color: colors.light.text.primary,
     textTransform: 'capitalize',
   },
   sectionTitle: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.secondary,
   },
   emptyText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
   },
   list: {
     gap: 10,
   },
   card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
     borderRadius: 4,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
     gap: 8,
   },
   cardHeader: {
@@ -156,18 +158,15 @@ const styles = StyleSheet.create({
     marginRight: 8,
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.primary,
   },
   cardDuration: {
     flexShrink: 0,
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
   },
   cardPreview: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.primary,
     lineHeight: 18,
   },
   metaItem: {
@@ -178,7 +177,6 @@ const styles = StyleSheet.create({
   metaText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
   },
   addButton: {
     flexDirection: 'row',
@@ -187,13 +185,10 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.25)',
   },
   addButtonText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.primary,
   },
 });

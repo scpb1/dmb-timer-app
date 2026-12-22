@@ -13,21 +13,26 @@ export async function pickImageAssets({
   deniedMessage,
   picker,
 }: PickImageAssetsOptions): Promise<ImagePicker.ImagePickerAsset[] | null> {
-  const permission =
-    source === 'library'
-      ? await ImagePicker.requestMediaLibraryPermissionsAsync()
-      : await ImagePicker.requestCameraPermissionsAsync();
-  if (!permission.granted) {
-    Alert.alert('Нет доступа', deniedMessage);
-    return null;
-  }
+  try {
+    const permission =
+      source === 'library'
+        ? await ImagePicker.requestMediaLibraryPermissionsAsync()
+        : await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Нет доступа', deniedMessage);
+      return null;
+    }
 
-  const result =
-    source === 'library'
-      ? await ImagePicker.launchImageLibraryAsync(picker)
-      : await ImagePicker.launchCameraAsync(picker);
-  if (result.canceled || result.assets.length === 0) {
+    const result =
+      source === 'library'
+        ? await ImagePicker.launchImageLibraryAsync(picker)
+        : await ImagePicker.launchCameraAsync(picker);
+    if (result.canceled || result.assets.length === 0) {
+      return null;
+    }
+    return result.assets;
+  } catch {
+    Alert.alert('Ошибка', 'Не удалось выбрать файл');
     return null;
   }
-  return result.assets;
 }
