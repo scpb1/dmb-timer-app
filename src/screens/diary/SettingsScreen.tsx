@@ -31,7 +31,7 @@ import {
   getDiaryRecoveryQuestion,
   hasDiaryRecovery,
   isDiaryBiometricsEnabled,
-  isDiaryLockEnabled,
+  getDiaryLockPresence,
   removeDiaryLock,
   setDiaryBiometricsEnabled,
   setDiaryPin,
@@ -39,8 +39,8 @@ import {
 } from '@/services/diaryLock';
 import { lockDiarySession } from '@/services/diarySession';
 import { FEATURES } from '@/constants';
-import { layout } from '@/theme';
-import { colors } from '@/theme/colors';
+import { layout, useAppTheme } from '@/theme';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 import { logger } from '@/utils/logger';
 import type { DiaryStackParamList } from '@/types/navigation';
@@ -50,6 +50,8 @@ interface SettingsScreenProps {
 }
 
 export function SettingsScreen({ navigation }: SettingsScreenProps) {
+  const theme = useAppTheme();
+  const styles = createSettingsStyles(theme);
   const databaseProfile = useDatabaseProfile();
   const [pin, setPin] = useState('');
   const [pinRepeat, setPinRepeat] = useState('');
@@ -61,6 +63,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   const [recoveryAnswer, setRecoveryAnswer] = useState('');
   const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [lockEnabled, setLockEnabled] = useState(false);
+  const [lockUnknown, setLockUnknown] = useState(false);
   const [lockReady, setLockReady] = useState(false);
   const [biometricsEnabled, setBiometricsEnabled] = useState(false);
   const [biometricsAvailable, setBiometricsAvailable] = useState(false);
@@ -68,20 +71,22 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   useEffect(() => {
     void Promise.all([
-      isDiaryLockEnabled(),
+      getDiaryLockPresence(),
       isDiaryBiometricsEnabled(),
       getBiometricAvailability(),
       hasDiaryRecovery(),
       getDiaryPinLength(),
-    ]).then(([enabled, bioEnabled, availability, hasRecovery, length]) => {
-      setLockEnabled(enabled);
+    ]).then(([presence, bioEnabled, availability, hasRecovery, length]) => {
+      setLockUnknown(presence === 'unknown');
+      setLockEnabled(presence === 'enabled');
       setBiometricsEnabled(bioEnabled);
       setBiometricsAvailable(availability.hardware && availability.enrolled);
       setRecoveryEnabled(hasRecovery);
       setStoredPinLength(length);
       setLockReady(true);
     }).catch(() => {
-      setLockEnabled(false);
+      setLockUnknown(true);
+      setLockEnabled(true);
       setLockReady(true);
     });
   }, []);
@@ -95,8 +100,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
     setIsSaving(true);
     const result = await verifyDiaryPin(currentPin);
     setIsSaving(false);
+    setCurrentPin('');
     if (!result.ok || !result.grant) {
-      setCurrentPin('');
       Alert.alert(
         'Код',
         result.locked ? 'Слишком много попыток. Подождите и попробуйте снова' : 'Неверный код',
@@ -230,6 +235,15 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   };
 
   const handleToggleSandbox = (next: boolean) => {
+    if (lockUnknown) {
+      Alert.alert('Защита', 'Не удалось проверить код. Переключение базы сейчас недоступно.');
+      return;
+    }
+    if (lockEnabled && !proof) {
+      Alert.alert('Код', 'Сначала подтвердите код личного дневника');
+      return;
+    }
+
     Alert.alert(
       next ? 'Открыть тестовую базу?' : 'Вернуться к основной?',
       next
@@ -258,6 +272,15 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   };
 
   const handleReseedSandbox = () => {
+    if (lockUnknown) {
+      Alert.alert('Защита', 'Не удалось проверить код. Переключение базы сейчас недоступно.');
+      return;
+    }
+    if (lockEnabled && !proof) {
+      Alert.alert('Код', 'Сначала подтвердите код личного дневника');
+      return;
+    }
+
     Alert.alert(
       'Заполнить тестовую базу заново?',
       'Письма и трекеры в тестовом файле перезапишутся. Основная база не пострадает',
@@ -290,7 +313,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
 
         {isSwitchingDatabase ? (
           <View style={styles.loader}>
-            <ActivityIndicator size="large" color={colors.light.text.primary} />
+            <ActivityIndicator size="large" color={theme.text.primary} />
             {isSwitchingDatabase ? (
               <Text style={styles.switchingHint}>Подождите, переключаем данные…</Text>
             ) : null}
@@ -303,11 +326,13 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
               {FEATURES.biometrics
                 ? 'Если на телефоне есть отпечаток или Face ID, можно открывать им. '
                 : ''}
-              Имена и даты службы теперь в настройках таймера на главной. Экран сам закрывается через минуту и когда приложение уходит в фон.
+              Имена и даты службы теперь в настройках таймера на главной. Экран сам закрывается через минуту и когда приложение уходит в фон. Письма ему открываются без кода.
             </Text>
 
             {!lockReady ? (
-              <ActivityIndicator color={colors.light.text.primary} />
+              <ActivityIndicator color={theme.text.primary} />
+            ) : lockUnknown ? (
+              <Text style={styles.hint}>Не удалось проверить защиту. Закройте настройки и откройте снова.</Text>
             ) : lockEnabled && !proof ? (
               <>
                 {storedPinLength === DIARY_LEGACY_PIN_LENGTH ? (
@@ -365,8 +390,8 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
             />
             <Text style={styles.sectionTitle}>Восстановление</Text>
             <Text style={styles.hint}>
-              Если код забудется, его можно сбросить кодовым вопросом. Лимит — 5 попыток, потом
-              пауза 15 минут.
+              Если код забудется, его можно сбросить кодовым вопросом. Не пишите ответ в сам вопрос.
+              Лимит — 5 попыток, потом пауза 15 минут.
             </Text>
             <SettingsField
               label="Кодовый вопрос"
@@ -402,7 +427,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
                 <Switch
                   value={biometricsEnabled}
                   onValueChange={(value) => void handleBiometricsToggle(value)}
-                  trackColor={{ false: 'rgba(167, 154, 138, 0.35)', true: colors.light.text.accent }}
+                  trackColor={{ false: 'rgba(167, 154, 138, 0.35)', true: theme.text.accent }}
                   thumbColor="#FFFFFF"
                 />
               </View>
@@ -434,7 +459,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Switch
                 value={databaseProfile === 'sandbox'}
                 onValueChange={handleToggleSandbox}
-                trackColor={{ false: 'rgba(167, 154, 138, 0.35)', true: colors.light.text.accent }}
+                trackColor={{ false: 'rgba(167, 154, 138, 0.35)', true: theme.text.accent }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -450,13 +475,14 @@ export function SettingsScreen({ navigation }: SettingsScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
+function createSettingsStyles(theme: ColorTokens) {
+  return StyleSheet.create({
   root: {
     flex: 1,
   },
   safe: {
     flex: 1,
-    paddingBottom: 96,
+    paddingBottom: 24,
   },
   loader: {
     flex: 1,
@@ -467,7 +493,7 @@ const styles = StyleSheet.create({
   switchingHint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
   },
   content: {
     paddingHorizontal: layout.screenPadding,
@@ -477,25 +503,25 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 18,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     marginTop: 12,
   },
   hint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     lineHeight: 18,
   },
   button: {
     alignItems: 'center',
-    backgroundColor: colors.light.text.primary,
+    backgroundColor: theme.text.primary,
     borderRadius: 4,
     paddingVertical: 13,
   },
   buttonText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.background.start,
+    color: theme.background.start,
   },
   switchRow: {
     flexDirection: 'row',
@@ -510,7 +536,7 @@ const styles = StyleSheet.create({
   switchLabel: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   linkButton: {
     alignItems: 'center',
@@ -519,6 +545,7 @@ const styles = StyleSheet.create({
   linkText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
-    color: colors.light.text.accent,
+    color: theme.text.accent,
   },
-});
+  });
+}

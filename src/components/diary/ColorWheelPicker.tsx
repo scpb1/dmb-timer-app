@@ -20,7 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useAppTheme } from '@/theme';
-import { colors } from '@/theme/colors';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 import { hexToHsv, hsvToHex, normalizeHex } from '@/utils/color';
 
@@ -83,6 +83,7 @@ const HueWheel = memo(function HueWheel() {
 /** Круг HSV + яркость + поле HEX */
 export function ColorWheelPicker({ visible, color, onClose, onChange }: ColorWheelPickerProps) {
   const theme = useAppTheme();
+  const styles = createColorWheelStyles(theme);
   const initial = hexToHsv(color) ?? { h: 24, s: 0.24, v: 0.24 };
   const [hue, setHue] = useState(initial.h);
   const [saturation, setSaturation] = useState(initial.s);
@@ -274,7 +275,7 @@ export function ColorWheelPicker({ visible, color, onClose, onChange }: ColorWhe
               maxLength={7}
               style={styles.hexInput}
               placeholder="#3E3630"
-              placeholderTextColor={colors.light.input.placeholder}
+              placeholderTextColor={theme.input.placeholder}
             />
 
             <View style={styles.previewRow}>
@@ -299,7 +300,8 @@ export function ColorWheelPicker({ visible, color, onClose, onChange }: ColorWhe
   );
 }
 
-const styles = StyleSheet.create({
+function createColorWheelStyles(theme: ColorTokens) {
+  return StyleSheet.create({
   gestureRoot: {
     flex: 1,
   },
@@ -313,16 +315,16 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#FFFDF6',
+    backgroundColor: theme.background.start,
     borderRadius: 4,
     padding: 20,
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.35)',
+    borderColor: theme.overlay.border,
   },
   title: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 18,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -349,7 +351,7 @@ const styles = StyleSheet.create({
   label: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     marginTop: 16,
     marginBottom: 8,
   },
@@ -381,13 +383,13 @@ const styles = StyleSheet.create({
   },
   hexInput: {
     borderWidth: 1,
-    borderColor: colors.light.input.border,
+    borderColor: theme.input.border,
     borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     letterSpacing: 1,
   },
   previewRow: {
@@ -413,6 +415,7 @@ const styles = StyleSheet.create({
   doneLabel: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
-});
+  });
+}

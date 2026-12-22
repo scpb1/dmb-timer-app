@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { useFonts } from 'expo-font';
 
+import { loadUserDiaryFonts } from '@/services/userFonts';
+import { registerUserDiaryFonts } from '@/utils/diaryFonts';
 import { logger } from '@/utils/logger';
 
-/** Загружает шрифты из assets/fonts/ */
+/** Загружает шрифты из assets/fonts/ и папки пользовательских шрифтов */
 export function useAppFonts(): boolean {
   const [loaded, error] = useFonts({
     'dmb-timer-sans': require('../../assets/fonts/dmb-timer-sans.ttf'),
@@ -17,6 +19,17 @@ export function useAppFonts(): boolean {
       logger.error('Не удалось загрузить шрифты из assets/fonts/', error);
     }
   }, [error]);
+
+  useEffect(() => {
+    if (!loaded) {
+      return;
+    }
+    void loadUserDiaryFonts()
+      .then(registerUserDiaryFonts)
+      .catch((loadError) => {
+        logger.error('Не удалось загрузить пользовательские шрифты', loadError);
+      });
+  }, [loaded]);
 
   return loaded;
 }

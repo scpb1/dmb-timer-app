@@ -29,16 +29,18 @@ export type MainTabParamList = {
 export type WidgetsStackParamList = {
   WidgetsHome: undefined;
   WidgetEditor: { catalogId: WidgetCatalogId; savedId?: string; flexible?: boolean };
-  WidgetBackground: undefined;
+  WidgetBackground: { sessionKey: string };
 };
+
+export type DiaryHomeTab = 'personal' | 'letters';
 
 export type DiaryStackParamList = {
   DiaryHome: undefined;
   Settings: undefined;
   PersonalDiary: { date?: string };
-  LetterTheme: { date?: string };
+  LetterTheme: { letterId?: string };
   LetterEditor: {
-    date: string;
+    letterId: string;
     themeId: string;
     startFresh?: boolean;
   };

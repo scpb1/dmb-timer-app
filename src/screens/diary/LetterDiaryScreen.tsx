@@ -1,11 +1,15 @@
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet } from 'react-native';
 import type { RouteProp } from '@react-navigation/native';
 import type { StackNavigationProp } from '@react-navigation/stack';
+import { format } from 'date-fns';
 import { Feather } from '@expo/vector-icons';
 
 import { DiaryEditor } from '@/components/diary/DiaryEditor';
-import { resolveLetterDestination, useLetterThemes } from '@/hooks/useDiary';
-import { colors } from '@/theme/colors';
+import { useDiaryEntry, useLetterThemeTitle } from '@/hooks/useDiary';
+import { useServicePicture } from '@/hooks/useServicePicture';
+import { letterOpenState } from '@/utils/diaryMeta';
+import { useAppTheme } from '@/theme';
 import type { DiaryStackParamList } from '@/types/navigation';
 
 interface LetterDiaryScreenProps {
@@ -13,53 +17,85 @@ interface LetterDiaryScreenProps {
   route: RouteProp<DiaryStackParamList, 'LetterEditor'>;
 }
 
+function todayStamp(): string {
+  return format(new Date(), 'yyyy-MM-dd');
+}
+
 export function LetterDiaryScreen({ navigation, route }: LetterDiaryScreenProps) {
-  const { date, themeId, startFresh } = route.params;
-  const { resolveTitle } = useLetterThemes(date);
-  const themeTitle = resolveTitle(themeId);
+  const theme = useAppTheme();
+  const letterId = route.params.letterId;
+  const themeId = route.params.themeId;
+  const startFresh = route.params.startFresh;
+  const { picture } = useServicePicture();
+  const afterDemobilization = picture?.phase === 'after';
+  const { entry, isLoading } = useDiaryEntry('letter', todayStamp(), letterId);
+  const date = entry?.entryDate ?? todayStamp();
+  const themeTitle = useLetterThemeTitle(themeId, date);
+  const openState = letterOpenState(entry?.sealed ?? false, Boolean(afterDemobilization));
+  const readOnly = openState === 'readable';
+  const lockedOnOpenRef = useRef(false);
+  const [denyAccess, setDenyAccess] = useState(false);
+
+  useEffect(() => {
+    if (!themeId) {
+      navigation.replace('LetterTheme', { letterId });
+    }
+  }, [letterId, navigation, themeId]);
+
+  useEffect(() => {
+    if (startFresh || isLoading || lockedOnOpenRef.current) {
+      return;
+    }
+    lockedOnOpenRef.current = true;
+    if (entry?.sealed && openState === 'locked') {
+      setDenyAccess(true);
+      Alert.alert('До дембеля', 'Письмо откроется после дембеля.');
+      navigation.goBack();
+    }
+  }, [entry?.sealed, isLoading, navigation, openState, startFresh]);
 
   const changeTheme = () => {
-    Alert.alert('Точно поменять?', 'Ваши изменения не сохранятся', [
-      { text: 'Отмена', style: 'cancel' },
-      {
-        text: 'Поменять',
-        style: 'destructive',
-        onPress: () => navigation.replace('LetterTheme', { date }),
-      },
-    ]);
+    Alert.alert(
+      'Точно поменять?',
+      'Новая тема откроет чистый лист. Старое письмо останется, пока вы не сохраните новый текст.',
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Поменять',
+          style: 'destructive',
+          onPress: () => navigation.replace('LetterTheme', { letterId }),
+        },
+      ],
+    );
   };
 
-  const handleDateChange = async (nextDate: string) => {
-    if (nextDate === date) {
-      return;
-    }
-
-    const destination = await resolveLetterDestination(nextDate);
-    if (destination.screen === 'LetterEditor') {
-      navigation.replace('LetterEditor', { date: nextDate, themeId: destination.themeId });
-      return;
-    }
-
-    navigation.replace('LetterTheme', { date: nextDate });
-  };
+  const lockedOnOpen =
+    !startFresh && Boolean(entry?.sealed && openState === 'locked' && !lockedOnOpenRef.current);
+  if (!themeId || (!startFresh && isLoading) || denyAccess || lockedOnOpen) {
+    return null;
+  }
 
   return (
     <DiaryEditor
       kind="letter"
       date={date}
+      entryId={letterId}
       themeId={themeId}
       themeTitle={themeTitle}
       startFresh={startFresh}
-      onDateChange={(nextDate) => void handleDateChange(nextDate)}
+      hideDate
+      readOnly={readOnly}
       extraHeaderAction={
-        <Pressable
-          onPress={changeTheme}
-          style={styles.shuffle}
-          accessibilityRole="button"
-          accessibilityLabel="Поменять тему"
-        >
-          <Feather name="shuffle" size={18} color={colors.light.text.primary} />
-        </Pressable>
+        readOnly ? undefined : (
+          <Pressable
+            onPress={changeTheme}
+            style={styles.shuffle}
+            accessibilityRole="button"
+            accessibilityLabel="Поменять тему"
+          >
+            <Feather name="shuffle" size={20} color={theme.text.primary} />
+          </Pressable>
+        )
       }
     />
   );
@@ -67,13 +103,9 @@ export function LetterDiaryScreen({ navigation, route }: LetterDiaryScreenProps)
 
 const styles = StyleSheet.create({
   shuffle: {
-    width: 40,
-    height: 40,
-    borderRadius: 4,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.28)',
   },
 });

@@ -57,6 +57,11 @@ function imageHandlersFor(id: string) {
   }));
 }
 
+export function clearDiaryBlockHandlers(): void {
+  paragraphHandlers.clear();
+  imageHandlers.clear();
+}
+
 export const DiaryBlockRow = memo(function DiaryBlockRow({
   block,
   typingStyle,
@@ -64,6 +69,8 @@ export const DiaryBlockRow = memo(function DiaryBlockRow({
   selected,
   workWidth,
   workHeight,
+  surfaceColor,
+  listMarker = null,
 }: {
   block: DiaryBlock;
   typingStyle: DiaryTextStyle;
@@ -71,6 +78,8 @@ export const DiaryBlockRow = memo(function DiaryBlockRow({
   selected: boolean;
   workWidth: number;
   workHeight: number;
+  surfaceColor: string;
+  listMarker?: string | null;
 }) {
   if (block.type === 'paragraph') {
     const handlers = paragraphHandlersFor(block.id);
@@ -84,6 +93,8 @@ export const DiaryBlockRow = memo(function DiaryBlockRow({
           block={block}
           typingStyle={typingStyle}
           editable={editable}
+          surfaceColor={surfaceColor}
+          listMarker={listMarker}
           inputRef={handlers.inputRef}
           onFocus={handlers.onFocus}
           onChangeSpans={handlers.onChangeSpans}

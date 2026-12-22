@@ -17,6 +17,7 @@ const RECOVERY_ATTEMPTS_KEY = 'diary_recovery_attempts';
 const LOCK_UNTIL_KEY = 'diary_pin_lock_until';
 const AUTH_GRANT_KEY = 'diary_auth_grant';
 const RESET_GRANT_KEY = 'diary_pin_reset_grant';
+const KEYCHAIN_MIGRATED_KEY = 'diary_keychain_migrated';
 
 const SECRET_KEYS = [
   PIN_HASH_KEY,
@@ -30,6 +31,7 @@ const SECRET_KEYS = [
   LOCK_UNTIL_KEY,
   AUTH_GRANT_KEY,
   RESET_GRANT_KEY,
+  KEYCHAIN_MIGRATED_KEY,
 ] as const;
 
 const PBKDF2_PREFIX = 'pbkdf2-sha256$';
@@ -50,7 +52,7 @@ export const DIARY_LEGACY_PIN_LENGTH = 4;
 export const DIARY_PIN_MAX_ATTEMPTS = 5;
 export const DIARY_RECOVERY_MAX_ATTEMPTS = 5;
 export const DIARY_LOCK_MS = 15 * 60 * 1000;
-export const DIARY_RECOVERY_ANSWER_MIN_LENGTH = 3;
+export const DIARY_RECOVERY_ANSWER_MIN_LENGTH = 4;
 
 /** Честный текст: код прячет экран, файл базы остаётся читаемым. */
 export const DIARY_LOCK_DISCLOSURE =
@@ -60,6 +62,16 @@ export const DIARY_LOCK_DISCLOSURE_SHORT =
   'Код закрывает экран. Записи в файле телефона не шифруются.';
 
 let accessMigration: Promise<void> | null = null;
+let lockOpChain: Promise<unknown> = Promise.resolve();
+
+function enqueueLockOp<T>(work: () => Promise<T>): Promise<T> {
+  const next = lockOpChain.then(work, work);
+  lockOpChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 async function ensureDeviceOnlyAccess(): Promise<void> {
   if (!accessMigration) {
@@ -73,14 +85,29 @@ async function ensureDeviceOnlyAccess(): Promise<void> {
 
 /** Переписывает старые ключи, чтобы на iOS сменилась доступность keychain. */
 async function migrateKeychainAccess(): Promise<void> {
+  const migrated = await SecureStore.getItemAsync(KEYCHAIN_MIGRATED_KEY, SECURE_OPTIONS);
+  if (migrated === '1') {
+    return;
+  }
+
   for (const key of SECRET_KEYS) {
-    const value = await SecureStore.getItemAsync(key, SECURE_OPTIONS);
+    if (key === KEYCHAIN_MIGRATED_KEY) {
+      continue;
+    }
+    const value =
+      (await SecureStore.getItemAsync(key, SECURE_OPTIONS)) ??
+      (await SecureStore.getItemAsync(key));
     if (value == null) {
       continue;
     }
-    await SecureStore.deleteItemAsync(key, SECURE_OPTIONS);
     await SecureStore.setItemAsync(key, value, SECURE_OPTIONS);
+    const verified = await SecureStore.getItemAsync(key, SECURE_OPTIONS);
+    if (verified !== value) {
+      throw new Error('Не удалось обновить защиту дневника');
+    }
   }
+
+  await SecureStore.setItemAsync(KEYCHAIN_MIGRATED_KEY, '1', SECURE_OPTIONS);
 }
 
 async function secureGet(key: string): Promise<string | null> {
@@ -199,14 +226,21 @@ async function consumeGrant(key: string, token: string): Promise<boolean> {
   return true;
 }
 
-export async function isDiaryLockEnabled(): Promise<boolean> {
+export type DiaryLockPresence = 'enabled' | 'disabled' | 'unknown';
+
+export async function getDiaryLockPresence(): Promise<DiaryLockPresence> {
   try {
     const hash = await secureGet(PIN_HASH_KEY);
-    return Boolean(hash);
+    return hash ? 'enabled' : 'disabled';
   } catch (error) {
     logger.error('Ошибка чтения защиты дневника', error);
-    return false;
+    return 'unknown';
   }
+}
+
+export async function isDiaryLockEnabled(): Promise<boolean> {
+  const presence = await getDiaryLockPresence();
+  return presence !== 'disabled';
 }
 
 /** 4 для старого кода, 6 для нового и для ещё не заданного. */
@@ -336,6 +370,15 @@ export async function setDiaryPin(
   grant?: string,
   options?: { enableBiometrics?: boolean },
 ): Promise<boolean> {
+  return enqueueLockOp(() => setDiaryPinUnlocked(pin, recovery, grant, options));
+}
+
+async function setDiaryPinUnlocked(
+  pin: string,
+  recovery?: { question: string; answer: string },
+  grant?: string,
+  options?: { enableBiometrics?: boolean },
+): Promise<boolean> {
   if (!isSixDigitPin(pin)) {
     return false;
   }
@@ -349,7 +392,11 @@ export async function setDiaryPin(
       return false;
     }
 
-    if (await isDiaryLockEnabled()) {
+    const presence = await getDiaryLockPresence();
+    if (presence === 'unknown') {
+      return false;
+    }
+    if (presence === 'enabled') {
       if (!grant || !(await consumeGrant(AUTH_GRANT_KEY, grant))) {
         return false;
       }
@@ -401,6 +448,10 @@ const FAILED_VERIFY: PinVerifyResult = {
 };
 
 export async function verifyDiaryPin(pin: string): Promise<PinVerifyResult> {
+  return enqueueLockOp(() => verifyDiaryPinUnlocked(pin));
+}
+
+async function verifyDiaryPinUnlocked(pin: string): Promise<PinVerifyResult> {
   try {
     const status = await getDiaryLockStatus();
     if (status.locked) {
@@ -457,9 +508,13 @@ export async function verifyDiaryPin(pin: string): Promise<PinVerifyResult> {
 export type RecoveryVerifyResult = PinVerifyResult;
 
 export async function verifyDiaryRecoveryAnswer(answer: string): Promise<RecoveryVerifyResult> {
+  return enqueueLockOp(() => verifyDiaryRecoveryAnswerUnlocked(answer));
+}
+
+async function verifyDiaryRecoveryAnswerUnlocked(answer: string): Promise<RecoveryVerifyResult> {
   try {
     const status = await getDiaryLockStatus();
-    if (status.locked && status.remainingRecoveryAttempts <= 0) {
+    if (status.locked) {
       return {
         ...FAILED_VERIFY,
         locked: true,
@@ -512,6 +567,10 @@ export async function verifyDiaryRecoveryAnswer(answer: string): Promise<Recover
 }
 
 export async function resetDiaryPinAfterRecovery(pin: string, grant: string): Promise<boolean> {
+  return enqueueLockOp(() => resetDiaryPinAfterRecoveryUnlocked(pin, grant));
+}
+
+async function resetDiaryPinAfterRecoveryUnlocked(pin: string, grant: string): Promise<boolean> {
   if (!isSixDigitPin(pin)) {
     return false;
   }
@@ -548,7 +607,7 @@ export async function removeDiaryLock(grant: string): Promise<boolean> {
 
 export async function setDiaryBiometricsEnabled(enabled: boolean, grant: string): Promise<boolean> {
   try {
-    if (!(await isDiaryLockEnabled())) {
+    if ((await getDiaryLockPresence()) !== 'enabled') {
       return false;
     }
     if (!(await consumeGrant(AUTH_GRANT_KEY, grant))) {

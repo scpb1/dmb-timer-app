@@ -2,8 +2,10 @@ import { format, isValid, parseISO } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
 import { APP_NAME } from '@/constants';
-import type { DiaryDocument, DiaryTextSpan } from '@/types/diary';
+import type { DiaryDocument, DiaryListKind, DiaryTextSpan } from '@/types/diary';
 import { DEFAULT_DIARY_TEXT_COLOR, DEFAULT_DIARY_TEXT_STYLE } from '@/types/diary';
+import { normalizeHex } from '@/utils/color';
+import { diaryFontWeight } from '@/utils/diaryFonts';
 import type { LetterBookVariantId } from '@/types/letterBook';
 import { getLetterBookVariant } from '@/types/letterBook';
 import type { ServiceSummary } from '@/utils/serviceSummary';
@@ -74,17 +76,46 @@ export function formatLetterDate(dateKey: string): {
 function spanToHtml(span: DiaryTextSpan): string {
   const style = span.style ?? DEFAULT_DIARY_TEXT_STYLE;
   const fontSize = Number(style.fontSize) > 0 ? Number(style.fontSize) : DEFAULT_DIARY_TEXT_STYLE.fontSize;
-  const color = style.color || DEFAULT_DIARY_TEXT_COLOR;
+  const color = normalizeHex(style.color) ?? DEFAULT_DIARY_TEXT_COLOR;
+  const highlight = style.highlight && normalizeHex(style.highlight);
   const css = [
-    `color:${escapeHtml(color)}`,
+    `color:${color}`,
     `font-size:${fontSize}px`,
     `line-height:${Math.round(fontSize * 1.45)}px`,
-    `font-weight:${style.bold ? 700 : 400}`,
-    'font-style:normal',
+    `font-weight:${diaryFontWeight(style.fontId)}`,
+    `font-style:${style.italic ? 'italic' : 'normal'}`,
     `text-decoration:${style.underline ? 'underline' : 'none'}`,
-  ].join(';');
+    highlight ? `background:${highlight}` : '',
+  ]
+    .filter(Boolean)
+    .join(';');
   const text = escapeHtml(span.text).replace(/\n/g, '<br/>');
   return `<span style="${css}">${text}</span>`;
+}
+
+function paragraphInnerHtml(spans: DiaryTextSpan[]): string {
+  return spans.map(spanToHtml).join('');
+}
+
+function isBlankParagraphHtml(html: string): boolean {
+  return !html.replace(/<[^>]+>/g, '').trim();
+}
+
+function renderImageBlock(
+  uri: string,
+  aspectRatio: number,
+  images: Record<string, string>,
+  includePhotos: boolean,
+): string {
+  if (!includePhotos) {
+    return '';
+  }
+  const src = images[uri];
+  if (!src) {
+    return '';
+  }
+  const ratio = aspectRatio > 0 ? aspectRatio : 4 / 3;
+  return `<figure class="photo"><img src="${src}" alt="" style="aspect-ratio:${ratio};" /></figure>`;
 }
 
 function renderLetterBody(
@@ -92,29 +123,48 @@ function renderLetterBody(
   images: Record<string, string>,
   includePhotos: boolean,
 ): string {
-  const html = document.blocks
-    .map((block) => {
-      if (block.type === 'image') {
-        if (!includePhotos) {
-          return '';
-        }
-        const src = images[block.uri];
-        if (!src) {
-          return '';
-        }
-        const ratio = block.aspectRatio > 0 ? block.aspectRatio : 4 / 3;
-        return `<figure class="photo"><img src="${src}" alt="" style="aspect-ratio:${ratio};" /></figure>`;
-      }
+  const parts: string[] = [];
+  let index = 0;
+  const blocks = document.blocks;
 
-      const spans = block.spans.map(spanToHtml).join('');
-      if (!spans.replace(/<[^>]+>/g, '').trim()) {
-        return '';
-      }
-      return `<p class="letter-p">${spans}</p>`;
-    })
-    .join('');
+  while (index < blocks.length) {
+    const block = blocks[index];
+    if (block.type === 'image') {
+      parts.push(renderImageBlock(block.uri, block.aspectRatio, images, includePhotos));
+      index += 1;
+      continue;
+    }
 
-  return `<div class="letter-body">${html}</div>`;
+    const listKind: DiaryListKind | undefined =
+      block.list === 'bullet' || block.list === 'numbered' ? block.list : undefined;
+    if (listKind) {
+      const items: string[] = [];
+      while (index < blocks.length) {
+        const item = blocks[index];
+        if (item.type !== 'paragraph' || item.list !== listKind) {
+          break;
+        }
+        const html = paragraphInnerHtml(item.spans);
+        if (!isBlankParagraphHtml(html)) {
+          items.push(`<li>${html}</li>`);
+        }
+        index += 1;
+      }
+      if (items.length > 0) {
+        const tag = listKind === 'bullet' ? 'ul' : 'ol';
+        parts.push(`<${tag} class="letter-list">${items.join('')}</${tag}>`);
+      }
+      continue;
+    }
+
+    const spans = paragraphInnerHtml(block.spans);
+    if (!isBlankParagraphHtml(spans)) {
+      parts.push(`<p class="letter-p">${spans}</p>`);
+    }
+    index += 1;
+  }
+
+  return `<div class="letter-body">${parts.join('')}</div>`;
 }
 
 function renderStatCards(items: TrackerStatItem[], extraClass = ''): string {

@@ -88,4 +88,48 @@ describe('letterBookHtml', () => {
     const html = buildLetterBookHtml('album', payload);
     expect(html).toContain('Мы ждали');
   });
+
+  it('собирает списки и маркер в HTML письма', () => {
+    const html = buildLetterBookHtml('classic', {
+      ...payload,
+      letters: [
+        {
+          ...payload.letters[0],
+          document: {
+            version: 1,
+            blocks: [
+              {
+                id: 'p1',
+                type: 'paragraph',
+                list: 'bullet',
+                spans: [
+                  {
+                    id: 's1',
+                    text: 'первый',
+                    style: {
+                      ...DEFAULT_DIARY_TEXT_STYLE,
+                      fontId: 'taylor-sans-bold',
+                      highlight: '#FFE566',
+                    },
+                  },
+                ],
+              },
+              {
+                id: 'p2',
+                type: 'paragraph',
+                list: 'bullet',
+                spans: [{ id: 's2', text: 'второй', style: DEFAULT_DIARY_TEXT_STYLE }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    expect(html).toContain('<ul class="letter-list">');
+    expect(html).toContain('<li>');
+    expect(html).toContain('первый');
+    expect(html).toContain('background:#FFE566');
+    expect(html).toContain('font-weight:700');
+  });
 });

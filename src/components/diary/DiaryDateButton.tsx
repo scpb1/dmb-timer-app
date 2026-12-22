@@ -6,9 +6,9 @@ import DateTimePicker, {
 } from '@react-native-community/datetimepicker';
 import { format, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
-import { Feather } from '@expo/vector-icons';
 
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface DiaryDateButtonProps {
@@ -17,13 +17,16 @@ interface DiaryDateButtonProps {
   maximumDate?: Date;
 }
 
-/** Компактный выбор даты в шапке дневника */
+/** Дата записи в шапке: нажатие открывает существующий календарь */
 export function DiaryDateButton({ date, onChange, maximumDate }: DiaryDateButtonProps) {
+  const theme = useAppTheme();
+  const styles = createDateButtonStyles(theme);
+  const safeDate = Number.isNaN(date.getTime()) ? startOfDay(new Date()) : date;
   const [showPicker, setShowPicker] = useState(false);
-  const [tempDate, setTempDate] = useState(startOfDay(date));
+  const [tempDate, setTempDate] = useState(startOfDay(safeDate));
 
   const openPicker = () => {
-    const initial = startOfDay(date);
+    const initial = startOfDay(safeDate);
 
     if (Platform.OS === 'android') {
       DateTimePickerAndroid.open({
@@ -53,8 +56,9 @@ export function DiaryDateButton({ date, onChange, maximumDate }: DiaryDateButton
         accessibilityRole="button"
         accessibilityLabel="Выбрать дату"
       >
-        <Feather name="calendar" size={18} color={colors.light.text.primary} />
-        <Text style={styles.label}>{format(date, 'd MMMM', { locale: ru })}</Text>
+        <Text style={styles.label} numberOfLines={1}>
+          {format(safeDate, 'd MMMM yyyy', { locale: ru })}
+        </Text>
       </Pressable>
 
       {Platform.OS === 'ios' ? (
@@ -93,48 +97,50 @@ export function DiaryDateButton({ date, onChange, maximumDate }: DiaryDateButton
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-    borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.28)',
-  },
-  label: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    color: colors.light.text.primary,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  },
-  modalContent: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
-    paddingBottom: 24,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#ddd',
-  },
-  modalAction: {
-    fontSize: 16,
-    color: '#666',
-  },
-  modalConfirm: {
-    color: '#007AFF',
-    fontWeight: '600',
-  },
-});
+function createDateButtonStyles(theme: ColorTokens) {
+  return StyleSheet.create({
+    button: {
+      flexShrink: 1,
+      justifyContent: 'center',
+      paddingVertical: 2,
+    },
+    label: {
+      fontFamily: typography.fontFamily.sans,
+      fontSize: 18,
+      fontWeight: '500',
+      color: theme.text.primary,
+      ...Platform.select({
+        android: { includeFontPadding: false },
+        default: {},
+      }),
+    },
+    modalOverlay: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      backgroundColor: theme.overlay.muted,
+    },
+    modalContent: {
+      backgroundColor: theme.background.start,
+      borderTopLeftRadius: 4,
+      borderTopRightRadius: 4,
+      paddingBottom: 24,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.overlay.border,
+    },
+    modalAction: {
+      fontFamily: typography.fontFamily.sans,
+      fontSize: 16,
+      color: theme.text.secondary,
+    },
+    modalConfirm: {
+      fontFamily: typography.fontFamily.sansBold,
+      color: theme.text.accent,
+    },
+  });
+}

@@ -1,5 +1,6 @@
 import { Alert } from 'react-native';
 import * as FileSystem from 'expo-file-system';
+import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 import { parseStoredDate } from '@/utils/storedDate';
 
 import { CONFIG_KEYS } from '@/types/config';
@@ -12,6 +13,8 @@ import {
   getLetterThemes,
 } from '@/services/database';
 import { isDocumentBlank } from '@/utils/diaryContent';
+import { compareDiaryLettersForBook } from '@/utils/diaryMeta';
+import { isOwnedDiaryPhotoUri } from '@/utils/diary/ownedPhoto';
 import {
   buildLetterBookHtml,
   formatLetterDate,
@@ -32,6 +35,9 @@ export const LETTER_BOOK_PAGE = {
   height: 595,
 } as const;
 
+const LETTER_BOOK_PHOTO_MAX_SIDE = 960;
+const LETTER_BOOK_PHOTO_WARN_COUNT = 40;
+
 function mimeFromUri(uri: string): string {
   const ext = uri.split('.').pop()?.split('?')[0]?.toLowerCase();
   if (ext === 'png') {
@@ -49,6 +55,24 @@ function mimeFromUri(uri: string): string {
   return 'image/jpeg';
 }
 
+async function compressBookPhoto(uri: string): Promise<string> {
+  if (uri.toLowerCase().includes('.svg')) {
+    return uri;
+  }
+
+  try {
+    const result = await manipulateAsync(
+      uri,
+      [{ resize: { width: LETTER_BOOK_PHOTO_MAX_SIDE } }],
+      { compress: 0.72, format: SaveFormat.JPEG },
+    );
+    return result.uri;
+  } catch (error) {
+    logger.error('Не удалось сжать фото для книги писем', error);
+    return uri;
+  }
+}
+
 async function imageToDataUri(uri: string): Promise<string | null> {
   try {
     if (uri.toLowerCase().includes('.svg')) {
@@ -56,38 +80,39 @@ async function imageToDataUri(uri: string): Promise<string | null> {
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     }
 
-    const base64 = await FileSystem.readAsStringAsync(uri, {
+    const prepared = await compressBookPhoto(uri);
+    const base64 = await FileSystem.readAsStringAsync(prepared, {
       encoding: FileSystem.EncodingType.Base64,
     });
-    return `data:${mimeFromUri(uri)};base64,${base64}`;
+    return `data:${mimeFromUri(prepared)};base64,${base64}`;
   } catch (error) {
     logger.error('Не удалось вложить фото в книгу писем', error);
     return null;
   }
 }
 
-async function collectImages(entries: DiaryEntry[]): Promise<Record<string, string>> {
+async function collectImages(
+  entries: DiaryEntry[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<Record<string, string>> {
   const uris = new Set<string>();
   for (const entry of entries) {
     for (const block of entry.document.blocks) {
-      if (block.type === 'image' && block.uri) {
+      if (block.type === 'image' && block.uri && isOwnedDiaryPhotoUri(block.uri)) {
         uris.add(block.uri);
       }
     }
   }
 
-  const entriesList = await Promise.all(
-    [...uris].map(async (uri) => {
-      const dataUri = await imageToDataUri(uri);
-      return dataUri ? ([uri, dataUri] as const) : null;
-    }),
-  );
-
+  const list = [...uris];
   const images: Record<string, string> = {};
-  for (const item of entriesList) {
-    if (item) {
-      images[item[0]] = item[1];
+  for (let index = 0; index < list.length; index += 1) {
+    const uri = list[index];
+    const dataUri = await imageToDataUri(uri);
+    if (dataUri) {
+      images[uri] = dataUri;
     }
+    onProgress?.(index + 1, list.length);
   }
   return images;
 }
@@ -131,6 +156,7 @@ export interface LetterBookExportOptions {
 
 export async function loadLetterBookPayload(
   options: LetterBookExportOptions = { includePhotos: true },
+  onProgress?: (done: number, total: number) => void,
 ): Promise<LetterBookPayload> {
   const [entries, userName, partnerName, enlistmentRaw, demobilizationRaw] = await Promise.all([
     getDiaryEntriesByKind('letter'),
@@ -140,7 +166,36 @@ export async function loadLetterBookPayload(
     getConfig(CONFIG_KEYS.DEMOBILIZATION_DATE),
   ]);
 
-  const filled = entries.filter((entry) => !isDocumentBlank(entry.document));
+  const filled = entries
+    .filter((entry) => !isDocumentBlank(entry.document))
+    .sort(compareDiaryLettersForBook);
+  let includePhotos = options.includePhotos;
+  if (includePhotos) {
+    const photoCount = filled.reduce((count, entry) => {
+      return (
+        count +
+        entry.document.blocks.filter(
+          (block) => block.type === 'image' && block.uri && isOwnedDiaryPhotoUri(block.uri),
+        ).length
+      );
+    }, 0);
+    if (photoCount > LETTER_BOOK_PHOTO_WARN_COUNT) {
+      const proceed = await new Promise<boolean>((resolve) => {
+        Alert.alert(
+          'Много фото',
+          `В письмах ${photoCount} снимков. Сборка может занять время. Продолжить с фото?`,
+          [
+            { text: 'Без фото', onPress: () => resolve(false) },
+            { text: 'Продолжить', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        );
+      });
+      if (!proceed) {
+        includePhotos = false;
+      }
+    }
+  }
   const titles = await resolveThemeTitles(filled);
   const letters: LetterBookLetter[] = filled.map((entry) => {
     const labels = formatLetterDate(entry.entryDate);
@@ -164,8 +219,8 @@ export async function loadLetterBookPayload(
     partnerName: (partnerName ?? '').trim(),
     summary,
     letters,
-    includePhotos: options.includePhotos,
-    images: options.includePhotos ? await collectImages(filled) : {},
+    includePhotos,
+    images: includePhotos ? await collectImages(filled, onProgress) : {},
   };
 }
 
@@ -219,13 +274,14 @@ async function printPdf(fileUri: string): Promise<void> {
 export async function exportLetterBook(
   variantId: LetterBookVariantId,
   options: LetterBookExportOptions = { includePhotos: true },
+  onProgress?: (done: number, total: number) => void,
 ): Promise<boolean> {
   if (!isPrintAvailable()) {
     Alert.alert('Недоступно', 'Экспорт в PDF недоступен. Пересоберите приложение');
     return false;
   }
 
-  const payload = await loadLetterBookPayload(options);
+  const payload = await loadLetterBookPayload(options, onProgress);
   if (payload.letters.length === 0) {
     Alert.alert('Пока пусто', 'Сначала напишите хотя бы одно письмо');
     return false;

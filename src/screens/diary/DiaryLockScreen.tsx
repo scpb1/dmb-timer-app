@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+
+import { ScreenHeader } from '@/components/common/ScreenHeader';
 
 import {
   DIARY_LOCK_DISCLOSURE_SHORT,
@@ -19,12 +21,14 @@ import {
   verifyDiaryRecoveryAnswer,
 } from '@/services/diaryLock';
 import { FEATURES } from '@/constants';
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface DiaryLockScreenProps {
   onUnlock: () => void;
   onCancel: () => void;
+  embedded?: boolean;
 }
 
 type LockMode = 'pin' | 'recovery' | 'newPin';
@@ -39,9 +43,12 @@ function lockHint(lockedUntil: number | null): string {
   return `Слишком много попыток. Подождите ${minutes} мин.`;
 }
 
-export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
+export function DiaryLockScreen({ onUnlock, onCancel, embedded = false }: DiaryLockScreenProps) {
+  const theme = useAppTheme();
+  const styles = createLockStyles(theme);
   const [mode, setMode] = useState<LockMode>('pin');
   const [pin, setPin] = useState('');
+  const pinRef = useRef('');
   const [newPin, setNewPin] = useState('');
   const [newPinRepeat, setNewPinRepeat] = useState('');
   const [answer, setAnswer] = useState('');
@@ -56,7 +63,23 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
   const [pinLength, setPinLength] = useState(DIARY_PIN_LENGTH);
   const [resetGrant, setResetGrant] = useState<string | null>(null);
 
-  const pinLocked = Boolean(lockedUntil && lockedUntil > Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const pinLocked = Boolean(lockedUntil && lockedUntil > now);
+
+  useEffect(() => {
+    if (!lockedUntil) {
+      return;
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [lockedUntil]);
+
+  useEffect(() => {
+    if (lockedUntil && lockedUntil <= now) {
+      setLockedUntil(null);
+      setError(null);
+    }
+  }, [lockedUntil, now]);
 
   const tryBiometrics = useCallback(async () => {
     const status = await getDiaryLockStatus();
@@ -86,19 +109,23 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
       getDiaryRecoveryQuestion(),
       getDiaryLockStatus(),
       getDiaryPinLength(),
-    ]).then(([bioEnabled, availability, hasRecovery, recoveryQuestion, status, length]) => {
-      const canUseBio = FEATURES.biometrics && bioEnabled && availability.enrolled;
-      setBiometricsOn(canUseBio);
-      setHasFace(availability.face);
-      setHasFingerprint(availability.fingerprint);
-      setRecoveryAvailable(hasRecovery);
-      setQuestion(recoveryQuestion);
-      setLockedUntil(status.lockedUntil);
-      setPinLength(length);
-      if (canUseBio && !status.locked) {
-        void tryBiometrics();
-      }
-    });
+    ])
+      .then(([bioEnabled, availability, hasRecovery, recoveryQuestion, status, length]) => {
+        const canUseBio = FEATURES.biometrics && bioEnabled && availability.enrolled;
+        setBiometricsOn(canUseBio);
+        setHasFace(availability.face);
+        setHasFingerprint(availability.fingerprint);
+        setRecoveryAvailable(hasRecovery);
+        setQuestion(recoveryQuestion);
+        setLockedUntil(status.lockedUntil);
+        setPinLength(length);
+        if (canUseBio && !status.locked) {
+          void tryBiometrics();
+        }
+      })
+      .catch(() => {
+        setError('Не удалось проверить защиту');
+      });
   }, [tryBiometrics]);
 
   const verifyEnteredPin = async (value: string) => {
@@ -108,6 +135,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
     if (result.ok && result.needsNewPin && result.resetGrant) {
       setResetGrant(result.resetGrant);
       setMode('newPin');
+      pinRef.current = '';
       setPin('');
       setError(null);
       return;
@@ -117,6 +145,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
       return;
     }
 
+    pinRef.current = '';
     setPin('');
     setLockedUntil(result.lockedUntil);
     if (result.locked) {
@@ -127,11 +156,15 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
   };
 
   const handleDigit = (digit: string) => {
-    if (busy || pinLocked || pin.length >= pinLength) {
+    if (busy || pinLocked) {
+      return;
+    }
+    if (pinRef.current.length >= pinLength) {
       return;
     }
     setError(null);
-    const next = pin + digit;
+    const next = pinRef.current + digit;
+    pinRef.current = next;
     setPin(next);
     if (next.length === pinLength) {
       void verifyEnteredPin(next);
@@ -143,7 +176,8 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
       return;
     }
     setError(null);
-    setPin((current) => current.slice(0, -1));
+    pinRef.current = pinRef.current.slice(0, -1);
+    setPin(pinRef.current);
   };
 
   const handleRecovery = async () => {
@@ -190,19 +224,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
     setError('Не удалось сохранить новый код');
   };
 
-  return (
-    <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <Pressable
-          onPress={onCancel}
-          style={styles.back}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Назад"
-        >
-          <Feather name="chevron-left" size={26} color={colors.light.text.primary} />
-        </Pressable>
-
+  const body = (
         <View style={styles.body}>
           <Text style={styles.title}>Личный дневник</Text>
           <Text style={styles.hint}>{DIARY_LOCK_DISCLOSURE_SHORT}</Text>
@@ -263,21 +285,21 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
                         <MaterialCommunityIcons
                           name="face-recognition"
                           size={22}
-                          color={colors.light.text.primary}
+                          color={theme.text.primary}
                         />
                       ) : null}
                       {hasFingerprint ? (
                         <MaterialCommunityIcons
                           name="fingerprint"
                           size={24}
-                          color={colors.light.text.primary}
+                          color={theme.text.primary}
                         />
                       ) : null}
                       {!hasFace && !hasFingerprint ? (
                         <MaterialCommunityIcons
                           name="shield-key-outline"
                           size={24}
-                          color={colors.light.text.primary}
+                          color={theme.text.primary}
                         />
                       ) : null}
                     </View>
@@ -301,11 +323,11 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
                   accessibilityRole="button"
                   accessibilityLabel="Стереть"
                 >
-                  <Feather name="delete" size={22} color={colors.light.text.primary} />
+                  <Feather name="delete" size={22} color={theme.text.primary} />
                 </Pressable>
               </View>
 
-              {recoveryAvailable ? (
+              {recoveryAvailable && !pinLocked ? (
                 <Pressable style={styles.linkButton} onPress={() => { setMode('recovery'); setError(null); }}>
                   <Text style={styles.linkText}>Забыли код?</Text>
                 </Pressable>
@@ -321,7 +343,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
                 onChangeText={setAnswer}
                 style={styles.answer}
                 placeholder="Кодовый ответ"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
                 autoCapitalize="none"
                 autoFocus
               />
@@ -346,7 +368,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
                 secureTextEntry
                 style={styles.pin}
                 placeholder="Новый код"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
               />
               <TextInput
                 value={newPinRepeat}
@@ -356,7 +378,7 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
                 secureTextEntry
                 style={styles.pin}
                 placeholder="Повторите код"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <Pressable style={styles.bioButton} onPress={() => void handleSetNewPin()}>
@@ -365,18 +387,29 @@ export function DiaryLockScreen({ onUnlock, onCancel }: DiaryLockScreenProps) {
             </>
           ) : null}
         </View>
+  );
+
+  if (embedded) {
+    return <View style={styles.root}>{body}</View>;
+  }
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <ScreenHeader title="Личный дневник" onBack={onCancel} />
+        {body}
       </SafeAreaView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+function createLockStyles(theme: ColorTokens) {
+  return StyleSheet.create({
   root: {
     flex: 1,
   },
   safe: {
     flex: 1,
-    paddingHorizontal: 20,
   },
   back: {
     width: 44,
@@ -388,17 +421,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
+    paddingHorizontal: 20,
     paddingBottom: 40,
   },
   title: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 24,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   hint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     textAlign: 'center',
   },
   dots: {
@@ -412,10 +446,10 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 4,
     borderWidth: 1.5,
-    borderColor: colors.light.text.primary,
+    borderColor: theme.text.primary,
   },
   dotFilled: {
-    backgroundColor: colors.light.text.primary,
+    backgroundColor: theme.text.primary,
   },
   pad: {
     width: 276,
@@ -431,17 +465,17 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.48)',
+    backgroundColor: theme.overlay.fill,
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.28)',
+    borderColor: theme.overlay.border,
   },
   keyPressed: {
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
+    backgroundColor: theme.overlay.muted,
   },
   keyDigit: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 26,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   bioIcons: {
     flexDirection: 'row',
@@ -452,12 +486,12 @@ const styles = StyleSheet.create({
     width: 180,
     marginTop: 12,
     borderBottomWidth: 1,
-    borderBottomColor: colors.light.input.border,
+    borderBottomColor: theme.input.border,
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 28,
     letterSpacing: 12,
     textAlign: 'center',
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     paddingVertical: 8,
   },
   answer: {
@@ -465,17 +499,17 @@ const styles = StyleSheet.create({
     maxWidth: 320,
     marginTop: 8,
     borderBottomWidth: 1,
-    borderBottomColor: colors.light.input.border,
+    borderBottomColor: theme.input.border,
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
     textAlign: 'center',
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     paddingVertical: 8,
   },
   error: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.accent,
+    color: theme.text.accent,
     textAlign: 'center',
     minHeight: 20,
   },
@@ -490,14 +524,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.48)',
+    backgroundColor: theme.overlay.fill,
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.28)',
+    borderColor: theme.overlay.border,
   },
   bioText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   linkButton: {
     paddingVertical: 10,
@@ -505,6 +539,7 @@ const styles = StyleSheet.create({
   linkText: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
-    color: colors.light.text.accent,
+    color: theme.text.accent,
   },
-});
+  });
+}

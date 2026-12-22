@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Дневник · Для него — прототипы</title>
+  <style>
+    :root {
+      --text: #3e3630;
+      --muted: #8a7d6e;
+      --card: rgba(255, 255, 255, 0.55);
+      --border: rgba(167, 154, 138, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: linear-gradient(165deg, #fcf7df 0%, #ede8d5 45%, #c7d3db 100%);
+      min-height: 100vh;
+      color: var(--text);
+      padding: 2rem 1.5rem 3rem;
+    }
+    h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 0.5rem; }
+    p.lead {
+      margin: 0 0 1.35rem;
+      max-width: 40rem;
+      font-size: 0.95rem;
+      line-height: 1.55;
+      color: #5a524a;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 1rem;
+      max-width: 1100px;
+    }
+    a.card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.1rem 1.2rem 1.15rem;
+      transition: box-shadow 0.15s ease, transform 0.15s ease;
+    }
+    a.card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(62, 54, 48, 0.08);
+    }
+    .tag {
+      display: block;
+      margin-bottom: 0.4rem;
+      font-size: 0.68rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    a.card h2 { margin: 0 0 0.4rem; font-size: 1.02rem; font-weight: 600; }
+    a.card p { margin: 0; font-size: 0.86rem; line-height: 1.45; color: #5a524a; }
+  </style>
+</head>
+<body>
+  <h1>Дневник → Для него</h1>
+  <p class="lead">
+    Пять HTML-макетов вкладки с письмами: те же льняные токены, заголовок и сегменты, но список и акценты оформлены мягче и «письменнее», чем простой список строк.
+  </p>
+
+  <div class="grid">
+    <a class="card" href="l1-envelopes.html">
+      <span class="tag">L1</span>
+      <h2>Конверты</h2>
+      <p>Карточки-конверты, лёгкая полоска с пояснением сверху, скругления чуть мягче кнопки.</p>
+    </a>
+    <a class="card" href="l2-timeline.html">
+      <span class="tag">L2</span>
+      <h2>Лента времени</h2>
+      <p>Даты и статусы на вертикальной линии — видно, когда письмо писалось и что с ним сейчас.</p>
+    </a>
+    <a class="card" href="l3-stack.html">
+      <span class="tag">L3</span>
+      <h2>Стопка листов</h2>
+      <p>Лёгкий наклон «листов», ленточки-метки и тень стопки — ощущение бумаги, не таблицы.</p>
+    </a>
+    <a class="card" href="l4-warm-hero.html">
+      <span class="tag">L4</span>
+      <h2>Тёплый блок</h2>
+      <p>Короткая фраза в розоватой плашке и аккуратные строки с круглыми иконками внутри рамки.</p>
+    </a>
+    <a class="card" href="l5-wax-grid.html">
+      <span class="tag">L5</span>
+      <h2>Печати</h2>
+      <p>Сетка плиток: черновик — карандаш, запечатанное — восковая печать «до дембеля».</p>
+    </a>
+  </div>
+</body>
+</html>

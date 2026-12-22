@@ -32,6 +32,8 @@ export function classicCss(): string {
     .letter h2 { margin: 6px 0 16px; }
     .letter-p { margin: 0 0 10px; }
     .letter-body { text-align: left; }
+    .letter-list { margin: 0 0 10px; padding-left: 22px; }
+    .letter-list li { margin: 0 0 4px; }
     .photo {
       display: block;
       width: ${LETTER_BOOK_PHOTO_WIDTH_PERCENT}%;
@@ -78,6 +80,8 @@ export function journalCss(): string {
     .theme { font-style: italic; font-size: 14px; margin: 0 0 8px; color: #24352A; }
     .letter-p { margin: 0 0 8px; }
     .letter-body { text-align: left; }
+    .letter-list { margin: 0 0 8px; padding-left: 22px; }
+    .letter-list li { margin: 0 0 4px; }
     .photo {
       display: block;
       width: ${LETTER_BOOK_PHOTO_WIDTH_PERCENT}%;
@@ -138,6 +142,8 @@ export function albumCss(): string {
     .postcard h3 { font-size: 16px; margin: 6px 0 10px; font-weight: 600; }
     .letter-p { margin: 0 0 8px; }
     .letter-body { text-align: left; }
+    .letter-list { margin: 0 0 8px; padding-left: 22px; }
+    .letter-list li { margin: 0 0 4px; }
     .photo {
       display: block;
       width: ${LETTER_BOOK_PHOTO_WIDTH_PERCENT}%;

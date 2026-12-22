@@ -16,7 +16,8 @@ import { LETTER_BOOK_VARIANTS } from '@/types/letterBook';
 import type { LetterBookVariantId } from '@/types/letterBook';
 import { exportLetterBook } from '@/utils/exportLetterBook';
 import { logger } from '@/utils/logger';
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 
 interface LetterBookExportModalProps {
@@ -25,9 +26,12 @@ interface LetterBookExportModalProps {
 }
 
 export function LetterBookExportModal({ visible, onClose }: LetterBookExportModalProps) {
+  const theme = useAppTheme();
+  const styles = createBookModalStyles(theme);
   const [selectedId, setSelectedId] = useState<LetterBookVariantId>('classic');
   const [includePhotos, setIncludePhotos] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
 
   const handleExport = async () => {
     if (isExporting) {
@@ -35,13 +39,17 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
     }
 
     setIsExporting(true);
+    setProgressLabel('Собираем письма…');
     try {
-      await exportLetterBook(selectedId, { includePhotos });
+      await exportLetterBook(selectedId, { includePhotos }, (done, total) => {
+        setProgressLabel(total > 0 ? `Фото ${done} из ${total}` : 'Собираем письма…');
+      });
     } catch (error) {
       logger.error('Ошибка экспорта книги писем', error);
       Alert.alert('Ошибка', 'Не удалось собрать книгу');
     } finally {
       setIsExporting(false);
+      setProgressLabel(null);
     }
   };
 
@@ -62,7 +70,7 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
                 accessibilityRole="button"
                 accessibilityLabel="Закрыть"
               >
-                <Feather name="x" size={22} color={colors.light.text.primary} />
+                <Feather name="x" size={22} color={theme.text.primary} />
               </Pressable>
             </View>
 
@@ -83,7 +91,7 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
                   accessibilityLabel={variant.title}
                 >
                   <View style={styles.iconWrap}>
-                    <Feather name={variant.icon} size={22} color={colors.light.text.primary} />
+                    <Feather name={variant.icon} size={22} color={theme.text.primary} />
                   </View>
                   <View style={styles.cardText}>
                     <Text style={styles.cardTitle}>{variant.title}</Text>
@@ -104,7 +112,7 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
             >
               <View style={[styles.checkbox, includePhotos && styles.checkboxOn]}>
                 {includePhotos ? (
-                  <Feather name="check" size={14} color={colors.light.background.start} />
+                  <Feather name="check" size={14} color={theme.background.start} />
                 ) : null}
               </View>
               <View style={styles.checkText}>
@@ -127,7 +135,10 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
               accessibilityLabel="Собрать PDF"
             >
               {isExporting ? (
-                <ActivityIndicator color={colors.light.background.start} />
+                <>
+                  <ActivityIndicator color={theme.background.start} />
+                  {progressLabel ? <Text style={styles.buttonText}>{progressLabel}</Text> : null}
+                </>
               ) : (
                 <Text style={styles.buttonText}>Собрать PDF</Text>
               )}
@@ -139,7 +150,8 @@ export function LetterBookExportModal({ visible, onClose }: LetterBookExportModa
   );
 }
 
-const styles = StyleSheet.create({
+function createBookModalStyles(theme: ColorTokens) {
+  return StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -150,7 +162,7 @@ const styles = StyleSheet.create({
   },
   sheet: {
     maxHeight: '92%',
-    backgroundColor: colors.light.background.start,
+    backgroundColor: theme.background.start,
     borderTopLeftRadius: 4,
     borderTopRightRadius: 4,
     paddingBottom: Platform.OS === 'ios' ? 24 : 16,
@@ -177,12 +189,12 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 22,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   lead: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     lineHeight: 20,
     marginBottom: 4,
   },
@@ -197,7 +209,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(167, 154, 138, 0.28)',
   },
   cardSelected: {
-    borderColor: colors.light.text.primary,
+    borderColor: theme.text.primary,
     backgroundColor: 'rgba(255, 255, 255, 0.7)',
   },
   iconWrap: {
@@ -214,18 +226,18 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   cardSubtitle: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     marginTop: 2,
   },
   cardHint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     marginTop: 4,
     lineHeight: 17,
   },
@@ -238,8 +250,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   radioSelected: {
-    borderColor: colors.light.text.primary,
-    backgroundColor: colors.light.text.primary,
+    borderColor: theme.text.primary,
+    backgroundColor: theme.text.primary,
   },
   checkRow: {
     flexDirection: 'row',
@@ -259,8 +271,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.5)',
   },
   checkboxOn: {
-    backgroundColor: colors.light.text.primary,
-    borderColor: colors.light.text.primary,
+    backgroundColor: theme.text.primary,
+    borderColor: theme.text.primary,
   },
   checkText: {
     flex: 1,
@@ -269,18 +281,18 @@ const styles = StyleSheet.create({
   checkLabel: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   checkHint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     lineHeight: 17,
   },
   button: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.light.text.primary,
+    backgroundColor: theme.text.primary,
     borderRadius: 4,
     paddingVertical: 14,
     minHeight: 48,
@@ -292,6 +304,7 @@ const styles = StyleSheet.create({
   buttonText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 16,
-    color: colors.light.background.start,
+    color: theme.background.start,
   },
-});
+  });
+}

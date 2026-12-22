@@ -1,96 +1,224 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { StackNavigationProp } from '@react-navigation/stack';
 import { format } from 'date-fns';
-import { ru } from 'date-fns/locale';
 import { Feather } from '@expo/vector-icons';
 
+import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
+import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
 import { FEATURES } from '@/constants';
+import { DiaryLettersPanel } from '@/components/diary/DiaryLettersPanel';
+import { DiaryListSkeleton } from '@/components/diary/DiaryListSkeleton';
+import { DiaryPersonalFeed } from '@/components/diary/DiaryPersonalFeed';
 import { LetterBookExportModal } from '@/components/diary/LetterBookExportModal';
 import { SandboxModeBanner } from '@/components/common/SandboxModeBanner';
-import { TrackerCalendar, type DiaryDayMarks } from '@/components/trackers/TrackerCalendar';
+import { TrackerCalendar, type DiaryDayMarks } from '@/components/common/TrackerCalendar';
+import { ScreenScrollFadeChrome } from '@/components/common/ScreenScrollFadeChrome';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { useDatabaseProfile } from '@/hooks/useDatabaseProfile';
-import { resolveLetterDestination, useDiaryCalendar } from '@/hooks/useDiary';
-import { isDiaryLockEnabled } from '@/services/diaryLock';
-import { useDiarySessionUnlocked } from '@/services/diarySession';
-import { colors, layout, useAppTheme } from '@/theme';
+import { useDiaryEntries, useLetterListTitles } from '@/hooks/useDiary';
+import { useDiaryServiceMarks } from '@/hooks/useDiaryServiceMarks';
+import { getDiaryLockPresence, type DiaryLockPresence } from '@/services/diaryLock';
+import { unlockDiarySession, useDiarySessionUnlocked } from '@/services/diarySession';
+import { DiaryLockScreen } from '@/screens/diary/DiaryLockScreen';
+import { resetScreenBottomFade } from '@/utils/screenBottomFade';
+import { resetScreenTopFade } from '@/utils/screenTopFade';
+import { resolveDiaryDateStamp } from '@/utils/diaryContent';
+import { countSealedLetters } from '@/utils/diaryMeta';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
-import type { DiaryStackParamList } from '@/types/navigation';
+import type { DiaryListItem } from '@/types/diary';
+import type { DiaryHomeTab, DiaryStackParamList } from '@/types/navigation';
 
 interface DiaryHomeScreenProps {
   navigation: StackNavigationProp<DiaryStackParamList, 'DiaryHome'>;
 }
 
-function todayStamp(): string {
-  return format(new Date(), 'yyyy-MM-dd');
-}
+const TAB_OPTIONS = [
+  { value: 'personal' as const, label: 'Дневник' },
+  { value: 'letters' as const, label: 'Для него' },
+];
 
 function stampFromDate(date: Date): string {
   return format(date, 'yyyy-MM-dd');
 }
 
-/** Выбор между личным дневником и письмами */
+/** Хаб дневника: личные записи и письма */
 export function DiaryHomeScreen({ navigation }: DiaryHomeScreenProps) {
   const theme = useAppTheme();
+  const [activeTab, setActiveTab] = useState<DiaryHomeTab>('personal');
   const [bookVisible, setBookVisible] = useState(false);
-  const [lockEnabled, setLockEnabled] = useState<boolean | null>(null);
-  const { marks: kindMarks } = useDiaryCalendar();
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [lockPresence, setLockPresence] = useState<DiaryLockPresence | null>(null);
   const sessionUnlocked = useDiarySessionUnlocked();
   const databaseProfile = useDatabaseProfile();
-  const personalVisible = lockEnabled === false || (lockEnabled === true && sessionUnlocked);
+  const { picture, enlistmentDate, demobilizationDate, dddCountMode } = useDiaryServiceMarks();
+  const afterDemobilization = picture?.phase === 'after';
+  const personalUnlocked =
+    lockPresence === 'disabled' || (lockPresence === 'enabled' && sessionUnlocked);
+  const personalLocked = lockPresence === 'enabled' && !sessionUnlocked;
+
+  const personalList = useDiaryEntries('personal', activeTab === 'personal' && personalUnlocked);
+  const reloadPersonalList = personalList.reload;
+  const letterList = useDiaryEntries('letter', activeTab === 'letters');
+  const resolveTitle = useLetterListTitles(letterList.entries);
+  const { bindFlatList } = useScreenBottomFadeScroll({ trackTopFade: true });
+
+  useEffect(() => {
+    resetScreenBottomFade();
+    resetScreenTopFade();
+  }, [activeTab]);
 
   useFocusEffect(
     useCallback(() => {
-      void isDiaryLockEnabled()
-        .then(setLockEnabled)
-        .catch(() => setLockEnabled(false));
+      void getDiaryLockPresence().then(setLockPresence);
     }, []),
   );
 
-  const openPersonal = (date = todayStamp()) => {
-    navigation.navigate('PersonalDiary', { date });
-  };
-
-  const openLetters = async (date = todayStamp()) => {
-    const destination = await resolveLetterDestination(date);
-    if (destination.screen === 'LetterEditor') {
-      navigation.navigate('LetterEditor', { date, themeId: destination.themeId });
-      return;
-    }
-
-    navigation.navigate('LetterTheme', { date });
-  };
-
-  const handleDayPress = (date: Date) => {
-    const stamp = stampFromDate(date);
-    const label = format(date, 'd MMMM', { locale: ru });
-    Alert.alert(label, 'Что открыть в этот день?', [
-      { text: 'Личный дневник', onPress: () => openPersonal(stamp) },
-      { text: 'Письмо', onPress: () => void openLetters(stamp) },
-      { text: 'Отмена', style: 'cancel' },
-    ]);
-  };
-
-  const visibleMarks = useMemo(() => {
-    if (personalVisible) {
-      return kindMarks;
-    }
+  const personalMarks = useMemo(() => {
     const next: DiaryDayMarks = {};
-    for (const [date, mark] of Object.entries(kindMarks)) {
-      if (mark.letter) {
-        next[date] = { letter: true };
-      }
+    for (const entry of personalList.entries) {
+      next[entry.entryDate] = {
+        personal: true,
+        personalMood: entry.moods[0],
+      };
     }
     return next;
-  }, [kindMarks, personalVisible]);
+  }, [personalList.entries]);
 
-  const hasAnyMarks = useMemo(() => Object.keys(visibleMarks).length > 0, [visibleMarks]);
+  const sealedCount = useMemo(() => countSealedLetters(letterList.entries), [letterList.entries]);
+
+  const openPersonal = useCallback(
+    (date: string) => {
+      navigation.navigate('PersonalDiary', { date: resolveDiaryDateStamp(date) });
+    },
+    [navigation],
+  );
+
+  const openLetter = useCallback(
+    (entry: DiaryListItem, state: 'draft' | 'locked' | 'readable') => {
+      if (state === 'locked') {
+        Alert.alert('До дембеля', 'Письмо откроется после дембеля.');
+        return;
+      }
+      if (!entry.themeId) {
+        navigation.navigate('LetterTheme', { letterId: entry.id });
+        return;
+      }
+      navigation.navigate('LetterEditor', { letterId: entry.id, themeId: entry.themeId });
+    },
+    [navigation],
+  );
+
+  const handleDayPress = useCallback(
+    (date: Date) => {
+      openPersonal(stampFromDate(date));
+    },
+    [openPersonal],
+  );
+
+  const calendarHeader = useMemo(
+    () => (
+      <>
+        <Pressable
+          onPress={() => {
+            setCalendarOpen((open) => {
+              if (!open) {
+                void reloadPersonalList();
+              }
+              return !open;
+            });
+          }}
+          style={styles.calendarToggle}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: calendarOpen }}
+          accessibilityLabel="Календарь"
+        >
+          <Text style={[styles.calendarToggleText, { color: theme.text.primary }]}>Календарь</Text>
+          <Feather
+            name={calendarOpen ? 'chevron-up' : 'chevron-down'}
+            size={20}
+            color={theme.text.primary}
+          />
+        </Pressable>
+        {calendarOpen ? <TrackerCalendar kindMarks={personalMarks} onDayPress={handleDayPress} /> : null}
+      </>
+    ),
+    [calendarOpen, handleDayPress, reloadPersonalList, personalMarks, theme.text.primary],
+  );
+
+  const personalBody = () => {
+    if (!lockPresence) {
+      return <DiaryListSkeleton variant="personal" padded />;
+    }
+
+    if (lockPresence === 'unknown') {
+      return (
+        <View style={styles.loader}>
+          <Text style={[styles.errorText, { color: theme.text.primary }]}>Не удалось проверить защиту</Text>
+          <Pressable onPress={() => void getDiaryLockPresence().then(setLockPresence)}>
+            <Text style={[styles.retryText, { color: theme.text.accent }]}>Повторить</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (personalLocked) {
+      return (
+        <DiaryLockScreen
+          embedded
+          onUnlock={() => unlockDiarySession()}
+          onCancel={() => setActiveTab('letters')}
+        />
+      );
+    }
+
+    return (
+      <ScreenScrollFadeChrome>
+        <DiaryPersonalFeed
+          entries={personalList.entries}
+          isLoading={personalList.isLoading}
+          loadFailed={personalList.loadFailed}
+          enlistmentDate={enlistmentDate}
+          demobilizationDate={demobilizationDate}
+          dddCountMode={dddCountMode}
+          onOpen={openPersonal}
+          onRetry={() => void personalList.reload()}
+          header={calendarHeader}
+          listExtraData={personalMarks}
+          bindList={bindFlatList}
+        />
+      </ScreenScrollFadeChrome>
+    );
+  };
+
+  const letterBookFooter = FEATURES.letterBookHomeEntry ? (
+    <Pressable
+      style={[styles.card, { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border }]}
+      onPress={() => setBookVisible(true)}
+      accessibilityRole="button"
+      accessibilityLabel="Книга писем"
+    >
+      <View style={[styles.iconWrap, { backgroundColor: theme.overlay.muted }]}>
+        <Feather name="book" size={26} color={theme.text.primary} />
+      </View>
+      <View style={styles.cardText}>
+        <Text style={[styles.cardTitle, { color: theme.text.primary }]}>Книга писем</Text>
+        <Text style={[styles.cardHint, { color: theme.text.secondary }]}>
+          Собрать PDF для него — три макета на выбор
+        </Text>
+      </View>
+      <Feather name="chevron-right" size={22} color={theme.text.secondary} />
+    </Pressable>
+  ) : null;
 
   return (
     <View style={styles.root}>
+      <ScreenBackground />
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScreenHeader
           title="Дневник"
@@ -105,91 +233,34 @@ export function DiaryHomeScreen({ navigation }: DiaryHomeScreenProps) {
             </Pressable>
           }
         />
+        <ScreenPageTabs>
+          <SegmentedControl options={TAB_OPTIONS} value={activeTab} onChange={setActiveTab} />
+        </ScreenPageTabs>
         {databaseProfile === 'sandbox' ? (
           <View style={styles.bannerWrap}>
             <SandboxModeBanner />
           </View>
         ) : null}
 
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={styles.subtitle}>
-            {personalVisible
-              ? 'Точки на календаре — дни с записями. Чёрная: личный дневник, красная: письмо.'
-              : 'Красная точка — день с письмом. Даты личного дневника скрыты, пока не введён код.'}
-          </Text>
-
-          <TrackerCalendar kindMarks={visibleMarks} onDayPress={handleDayPress} />
-
-          <View style={styles.legend}>
-            {personalVisible ? (
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, styles.legendPersonal]} />
-                <Text style={styles.legendPersonalText}>Личный дневник</Text>
-              </View>
-            ) : null}
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, styles.legendLetter]} />
-              <Text style={styles.legendLetterText}>Письмо</Text>
-            </View>
-            {hasAnyMarks ? null : (
-              <Text style={styles.legendHint}>Пока пусто — напиши первую страницу</Text>
-            )}
-          </View>
-
-          <Pressable
-            style={styles.card}
-            onPress={() => openPersonal()}
-            accessibilityRole="button"
-            accessibilityLabel="Личный дневник"
-          >
-            <View style={styles.iconWrap}>
-              <Feather name="book-open" size={26} color={theme.text.primary} />
-            </View>
-            <View style={styles.cardText}>
-              <Text style={styles.cardTitle}>Личный дневник</Text>
-              <Text style={styles.cardHint}>Каждый день – новая страница</Text>
-            </View>
-            <Feather name="chevron-right" size={22} color={theme.text.secondary} />
-          </Pressable>
-
-          <Pressable
-            style={styles.card}
-            onPress={() => void openLetters()}
-            accessibilityRole="button"
-            accessibilityLabel="Дневник девушки солдата"
-          >
-            <View style={styles.iconWrap}>
-              <Feather name="heart" size={26} color={theme.text.accent} />
-            </View>
-            <View style={styles.cardText}>
-              <Text style={[styles.cardTitle, styles.cardTitleLetter]}>Дневник девушки солдата</Text>
-              <Text style={styles.cardHint}>Письма ему по теме дня</Text>
-            </View>
-            <Feather name="chevron-right" size={22} color={theme.text.secondary} />
-          </Pressable>
-
-          {FEATURES.letterBookHomeEntry ? (
-            <Pressable
-              style={styles.card}
-              onPress={() => setBookVisible(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Книга писем"
-            >
-              <View style={styles.iconWrap}>
-                <Feather name="book" size={26} color={theme.text.primary} />
-              </View>
-              <View style={styles.cardText}>
-                <Text style={styles.cardTitle}>Книга писем</Text>
-                <Text style={styles.cardHint}>Собрать PDF для него — три макета на выбор</Text>
-              </View>
-              <Feather name="chevron-right" size={22} color={theme.text.secondary} />
-            </Pressable>
-          ) : null}
-        </ScrollView>
+        {activeTab === 'personal' ? (
+          personalBody()
+        ) : (
+          <ScreenScrollFadeChrome>
+            <DiaryLettersPanel
+              entries={letterList.entries}
+              isLoading={letterList.isLoading}
+              loadFailed={letterList.loadFailed}
+              sealedCount={sealedCount}
+              afterDemobilization={Boolean(afterDemobilization)}
+              resolveTitle={resolveTitle}
+              onOpen={openLetter}
+              onCreate={() => navigation.navigate('LetterTheme', {})}
+              onRetry={() => void letterList.reload()}
+              bindList={bindFlatList}
+              footer={letterBookFooter}
+            />
+          </ScreenScrollFadeChrome>
+        )}
       </SafeAreaView>
 
       <LetterBookExportModal visible={bookVisible} onClose={() => setBookVisible(false)} />
@@ -208,70 +279,40 @@ const styles = StyleSheet.create({
   bannerWrap: {
     paddingHorizontal: layout.screenPadding,
   },
-  scroll: {
+  calendarToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  calendarToggleText: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 16,
+  },
+  loader: {
     flex: 1,
-  },
-  scrollContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
     paddingHorizontal: layout.screenPadding,
-    paddingBottom: 24,
   },
-  subtitle: {
+  errorText: {
     fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.light.text.secondary,
-    marginTop: 6,
-    marginBottom: 16,
+    fontSize: 16,
+    textAlign: 'center',
   },
-  legend: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 14,
-    marginTop: 10,
-    marginBottom: 22,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  legendPersonal: {
-    backgroundColor: colors.light.text.primary,
-  },
-  legendLetter: {
-    backgroundColor: colors.light.text.accent,
-  },
-  legendPersonalText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 13,
-    color: colors.light.text.primary,
-  },
-  legendLetterText: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 13,
-    color: colors.light.text.accent,
-  },
-  legendHint: {
-    fontFamily: typography.fontFamily.sans,
-    fontSize: 13,
-    color: colors.light.text.secondary,
+  retryText: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 15,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     padding: 18,
-    marginBottom: 14,
     borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.48)',
     borderWidth: 1,
-    borderColor: 'rgba(167, 154, 138, 0.28)',
+    marginTop: 8,
   },
   iconWrap: {
     width: 48,
@@ -279,7 +320,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.6)',
   },
   cardText: {
     flex: 1,
@@ -287,15 +327,10 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 17,
-    color: colors.light.text.primary,
-  },
-  cardTitleLetter: {
-    color: colors.light.text.accent,
   },
   cardHint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 13,
-    color: colors.light.text.secondary,
     marginTop: 4,
   },
 });

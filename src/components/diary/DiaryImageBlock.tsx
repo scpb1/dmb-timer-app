@@ -1,6 +1,6 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Image } from 'react-native';
+import { Image } from 'expo-image';
 import { Feather } from '@expo/vector-icons';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
@@ -41,6 +41,8 @@ export const DiaryImageBlockView = memo(function DiaryImageBlockView({
   const widthValue = useSharedValue(size.width);
   const heightValue = useSharedValue(size.height);
   const startWidth = useSharedValue(size.width);
+  const workWidthValue = useSharedValue(workWidth);
+  const workHeightValue = useSharedValue(workHeight);
 
   useEffect(() => {
     widthValue.value = size.width;
@@ -48,58 +50,89 @@ export const DiaryImageBlockView = memo(function DiaryImageBlockView({
     startWidth.value = size.width;
   }, [heightValue, size.height, size.width, startWidth, widthValue]);
 
-  const moveGesture = Gesture.Pan()
-    .enabled(selected)
-    .onBegin(() => {
-      runOnJS(onDragActiveChange)(true);
-    })
-    .onUpdate((event) => {
-      translateX.value = event.translationX;
-      translateY.value = event.translationY;
-    })
-    .onEnd((event) => {
-      runOnJS(onMoveEnd)(event.translationY);
-      translateX.value = 0;
-      translateY.value = 0;
-      runOnJS(onDragActiveChange)(false);
-    })
-    .onFinalize(() => {
-      translateX.value = 0;
-      translateY.value = 0;
-      runOnJS(onDragActiveChange)(false);
-    });
+  useEffect(() => {
+    workWidthValue.value = workWidth;
+    workHeightValue.value = workHeight;
+  }, [workHeight, workHeightValue, workWidth, workWidthValue]);
 
-  const resizeGesture = Gesture.Pan()
-    .enabled(selected)
-    .onBegin(() => {
-      startWidth.value = widthValue.value;
-      runOnJS(onDragActiveChange)(true);
-    })
-    .onUpdate((event) => {
-      const safeWorkWidth = Math.max(1, workWidth);
-      const safeWorkHeight = Math.max(1, workHeight);
-      const aspectRatio = Math.max(0.1, block.aspectRatio);
-      const maxWidth = Math.min(safeWorkWidth, safeWorkHeight * aspectRatio);
-      const requestedMinWidth = Math.max(
-        safeWorkWidth * DIARY_MIN_PHOTO_RATIO,
-        safeWorkHeight * DIARY_MIN_PHOTO_RATIO * aspectRatio,
-      );
-      const minWidth = Math.min(maxWidth, requestedMinWidth);
-      const delta = (event.translationX + event.translationY) / 2;
-      const nextWidth = Math.min(maxWidth, Math.max(minWidth, startWidth.value + delta));
-      widthValue.value = nextWidth;
-      heightValue.value = nextWidth / aspectRatio;
-    })
-    .onEnd(() => {
-      runOnJS(onResize)(widthValue.value / Math.max(1, workWidth));
-    })
-    .onFinalize((_event, success) => {
-      if (!success) {
-        widthValue.value = size.width;
-        heightValue.value = size.height;
-      }
-      runOnJS(onDragActiveChange)(false);
-    });
+  const moveGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(selected)
+        .onBegin(() => {
+          runOnJS(onDragActiveChange)(true);
+        })
+        .onUpdate((event) => {
+          translateX.value = 0;
+          translateY.value = event.translationY;
+        })
+        .onEnd((event) => {
+          runOnJS(onMoveEnd)(event.translationY);
+          translateX.value = 0;
+          translateY.value = 0;
+          runOnJS(onDragActiveChange)(false);
+        })
+        .onFinalize(() => {
+          translateX.value = 0;
+          translateY.value = 0;
+          runOnJS(onDragActiveChange)(false);
+        }),
+    [onDragActiveChange, onMoveEnd, selected, translateX, translateY],
+  );
+
+  const resizeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(selected)
+        .onBegin(() => {
+          startWidth.value = widthValue.value;
+          runOnJS(onDragActiveChange)(true);
+        })
+        .onUpdate((event) => {
+          const safeWorkWidth = Math.max(1, workWidthValue.value);
+          const safeWorkHeight = Math.max(1, workHeightValue.value);
+          const aspectRatio = Math.max(0.1, block.aspectRatio);
+          const maxWidth = Math.min(safeWorkWidth, safeWorkHeight * aspectRatio);
+          const requestedMinWidth = Math.max(
+            safeWorkWidth * DIARY_MIN_PHOTO_RATIO,
+            safeWorkHeight * DIARY_MIN_PHOTO_RATIO * aspectRatio,
+          );
+          const minWidth = Math.min(maxWidth, requestedMinWidth);
+          const delta = (event.translationX + event.translationY) / 2;
+          const nextWidth = Math.min(maxWidth, Math.max(minWidth, startWidth.value + delta));
+          widthValue.value = nextWidth;
+          heightValue.value = nextWidth / aspectRatio;
+        })
+        .onEnd(() => {
+          const currentWorkWidth = workWidthValue.value;
+          if (currentWorkWidth < 8) {
+            widthValue.value = size.width;
+            heightValue.value = size.height;
+            return;
+          }
+          runOnJS(onResize)(widthValue.value / currentWorkWidth);
+        })
+        .onFinalize((_event, success) => {
+          if (!success) {
+            widthValue.value = size.width;
+            heightValue.value = size.height;
+          }
+          runOnJS(onDragActiveChange)(false);
+        }),
+    [
+      block.aspectRatio,
+      heightValue,
+      onDragActiveChange,
+      onResize,
+      selected,
+      size.height,
+      size.width,
+      startWidth,
+      widthValue,
+      workHeightValue,
+      workWidthValue,
+    ],
+  );
 
   const animatedStyle = useAnimatedStyle(() => ({
     width: widthValue.value,
@@ -111,7 +144,7 @@ export const DiaryImageBlockView = memo(function DiaryImageBlockView({
   return (
     <Animated.View style={[styles.wrap, animatedStyle]}>
       <Pressable style={styles.imagePressable} onPress={onSelect}>
-        <Image source={{ uri: block.uri }} style={styles.image} />
+        <Image source={{ uri: block.uri }} style={styles.image} contentFit="cover" />
       </Pressable>
 
       {selected ? (

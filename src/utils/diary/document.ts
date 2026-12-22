@@ -3,16 +3,23 @@ import {
   DIARY_DEFAULT_PHOTO_RATIO,
   type DiaryBlock,
   type DiaryDocument,
+  type DiaryListKind,
   type DiaryParagraphBlock,
   type DiaryTextSpan,
   type DiaryTextStyle,
 } from '@/types/diary';
 
+import { normalizeHex } from '@/utils/color';
 import { clampPhotoRatio } from '@/utils/diary/photo';
 import { cloneStyle, createDiaryId, createEmptyDocument, createEmptyParagraph } from '@/utils/diary/text';
+import { migrateDiaryFontId } from '@/utils/diaryFonts';
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+function normalizeStoredList(value: unknown): DiaryListKind | undefined {
+  return value === 'bullet' || value === 'numbered' ? value : undefined;
 }
 
 function normalizeStoredStyle(style: unknown): DiaryTextStyle {
@@ -20,17 +27,24 @@ function normalizeStoredStyle(style: unknown): DiaryTextStyle {
     return cloneStyle(DEFAULT_DIARY_TEXT_STYLE);
   }
 
-  const raw = style as Partial<DiaryTextStyle>;
+  const raw = style as Partial<DiaryTextStyle> & { bold?: unknown };
+  const highlight =
+    typeof raw.highlight === 'string' && normalizeHex(raw.highlight)
+      ? (normalizeHex(raw.highlight) as string)
+      : null;
   return {
-    fontId: raw.fontId === 'system' ? 'system' : DEFAULT_DIARY_TEXT_STYLE.fontId,
+    fontId: migrateDiaryFontId(raw.fontId, raw.bold === true),
     fontSize:
       isFiniteNumber(raw.fontSize) && raw.fontSize > 0
-        ? raw.fontSize
+        ? Math.min(48, Math.max(10, raw.fontSize))
         : DEFAULT_DIARY_TEXT_STYLE.fontSize,
-    color: typeof raw.color === 'string' && raw.color.trim() ? raw.color : DEFAULT_DIARY_TEXT_STYLE.color,
-    bold: raw.bold === true,
+    color:
+      typeof raw.color === 'string' && normalizeHex(raw.color)
+        ? (normalizeHex(raw.color) as string)
+        : DEFAULT_DIARY_TEXT_STYLE.color,
     italic: raw.italic === true,
     underline: raw.underline === true,
+    highlight,
   };
 }
 
@@ -85,7 +99,8 @@ function normalizeStoredBlock(block: unknown): DiaryBlock | null {
       return emptyParagraph(raw.id);
     }
 
-    return { id: raw.id, type: 'paragraph', spans };
+    const list = normalizeStoredList((raw as { list?: unknown }).list);
+    return list ? { id: raw.id, type: 'paragraph', spans, list } : { id: raw.id, type: 'paragraph', spans };
   }
 
   if (raw.type === 'image') {
@@ -107,7 +122,8 @@ function normalizeStoredBlock(block: unknown): DiaryBlock | null {
   return null;
 }
 
-export function parseDiaryDocument(raw: string | null | undefined): DiaryDocument {
+/** null — запись нельзя безопасно открыть: битый JSON или неизвестная версия. */
+export function tryParseDiaryDocument(raw: string | null | undefined): DiaryDocument | null {
   if (!raw) {
     return createEmptyDocument();
   }
@@ -115,7 +131,7 @@ export function parseDiaryDocument(raw: string | null | undefined): DiaryDocumen
   try {
     const parsed = JSON.parse(raw) as DiaryDocument;
     if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.blocks)) {
-      return createEmptyDocument();
+      return null;
     }
 
     const blocks = parsed.blocks
@@ -127,8 +143,12 @@ export function parseDiaryDocument(raw: string | null | undefined): DiaryDocumen
       blocks: blocks.length > 0 ? blocks : createEmptyDocument().blocks,
     };
   } catch {
-    return createEmptyDocument();
+    return null;
   }
+}
+
+export function parseDiaryDocument(raw: string | null | undefined): DiaryDocument {
+  return tryParseDiaryDocument(raw) ?? createEmptyDocument();
 }
 
 export function serializeDiaryDocument(document: DiaryDocument): string {

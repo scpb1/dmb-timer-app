@@ -1,32 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { RouteProp } from '@react-navigation/native';
 import type { StackNavigationProp } from '@react-navigation/stack';
-import { format } from 'date-fns';
 import { Feather } from '@expo/vector-icons';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
 import { AnimatedButton } from '@/components/common/AnimatedButton';
+import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
-import { AnimatedText } from '@/components/common/AnimatedText';
+import { SandboxModeBanner } from '@/components/common/SandboxModeBanner';
 import { LetterThemePickerModal } from '@/components/diary/LetterThemePickerModal';
-import {
-  pickPreferredTheme,
-  pickRandomTheme,
-  resolveLetterDestination,
-  useDiaryEntry,
-  useLetterThemes,
-} from '@/hooks/useDiary';
-import { colors } from '@/theme/colors';
+import { ThemeRandomizer } from '@/components/diary/ThemeRandomizer';
+import { useDatabaseProfile } from '@/hooks/useDatabaseProfile';
+import { pickPreferredTheme, pickRandomTheme, useLetterThemes } from '@/hooks/useDiary';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
-import {
-  DIARY_READY_BUTTON_DELAY_MS,
-  DIARY_THEME_REVEAL_DELAY_MS,
-  DIARY_THEME_REVEAL_MS,
-} from '@/types/diary';
 import type { LetterTheme } from '@/types/diary';
 import type { DiaryStackParamList } from '@/types/navigation';
+import { createDiaryId } from '@/utils/diaryContent';
 
 interface LetterThemeScreenProps {
   navigation: StackNavigationProp<DiaryStackParamList, 'LetterTheme'>;
@@ -34,72 +26,69 @@ interface LetterThemeScreenProps {
 }
 
 export function LetterThemeScreen({ navigation, route }: LetterThemeScreenProps) {
-  const date = route.params?.date ?? format(new Date(), 'yyyy-MM-dd');
-  const { isLoading, themes, usedThemeIds, unusedThemes, reload } = useLetterThemes(date);
-  const letterPage = useDiaryEntry('letter', date);
-  const hasExisting = Boolean(letterPage.entry?.themeId);
+  const themeColors = useAppTheme();
+  const databaseProfile = useDatabaseProfile();
+  const letterId = route.params?.letterId;
+  const { isLoading, loadError, themes, usedThemeIds, unusedThemes, reload } = useLetterThemes(letterId);
   const [theme, setTheme] = useState<LetterTheme | null>(null);
   const [readyVisible, setReadyVisible] = useState(false);
+  const [shouldSpin, setShouldSpin] = useState(true);
   const [runId, setRunId] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const spinning = shouldSpin && !readyVisible;
 
-  useEffect(() => {
-    void reload();
-  }, [reload, date]);
+  const handleSettled = useCallback(() => {
+    setReadyVisible(true);
+  }, []);
+
+  const applyTheme = useCallback((next: LetterTheme, spin: boolean) => {
+    setTheme(next);
+    setShouldSpin(spin);
+    setReadyVisible(!spin);
+    setRunId((value) => value + 1);
+    setPickerOpen(false);
+  }, []);
 
   useEffect(() => {
     if (isLoading) {
       return;
     }
 
-    setTheme((current) => {
-      if (current && unusedThemes.some((item) => item.id === current.id)) {
-        return current;
-      }
-      return pickPreferredTheme(unusedThemes) ?? current;
-    });
-  }, [isLoading, unusedThemes]);
-
-  useEffect(() => {
-    setReadyVisible(false);
-    if (!theme) {
+    if (theme && unusedThemes.some((item) => item.id === theme.id)) {
       return;
     }
 
-    const readyTimer = setTimeout(() => setReadyVisible(true), DIARY_READY_BUTTON_DELAY_MS);
-    return () => clearTimeout(readyTimer);
-  }, [theme, runId]);
+    const next = pickPreferredTheme(unusedThemes);
+    if (!next) {
+      setTheme(null);
+      setReadyVisible(false);
+      return;
+    }
 
-  const applyTheme = (next: LetterTheme) => {
-    setTheme(next);
-    setRunId((value) => value + 1);
-    setPickerOpen(false);
-  };
+    applyTheme(next, unusedThemes.length > 1);
+  }, [applyTheme, isLoading, theme, unusedThemes]);
 
   const rerollTheme = () => {
+    if (spinning) {
+      return;
+    }
     const next = pickRandomTheme(unusedThemes, theme?.id);
     if (next) {
-      applyTheme(next);
+      applyTheme(next, unusedThemes.length > 1);
     }
   };
 
   const openEditor = (themeId: string) => {
     navigation.replace('LetterEditor', {
-      date,
+      letterId: letterId ?? createDiaryId(),
       themeId,
       startFresh: true,
     });
   };
 
-  const openExisting = async () => {
-    const destination = await resolveLetterDestination(date);
-    if (destination.screen === 'LetterEditor') {
-      navigation.replace('LetterEditor', { date, themeId: destination.themeId });
-    }
-  };
-
   return (
     <View style={styles.root}>
+      <ScreenBackground />
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <ScreenHeader
           title="Письмо"
@@ -112,51 +101,65 @@ export function LetterThemeScreen({ navigation, route }: LetterThemeScreenProps)
                 accessibilityRole="button"
                 accessibilityLabel="Найти тему"
               >
-                <Feather name="search" size={20} color={colors.light.text.primary} />
+                <Feather name="search" size={20} color={themeColors.text.primary} />
               </Pressable>
               {unusedThemes.length > 0 ? (
                 <Pressable
                   onPress={rerollTheme}
                   style={styles.iconButton}
+                  disabled={spinning}
                   accessibilityRole="button"
                   accessibilityLabel="Другая тема"
+                  accessibilityState={{ disabled: spinning }}
                 >
-                  <Feather name="shuffle" size={20} color={colors.light.text.primary} />
+                  <Feather
+                    name="shuffle"
+                    size={20}
+                    color={themeColors.text.primary}
+                    style={spinning ? styles.shuffleBusy : undefined}
+                  />
                 </Pressable>
               ) : null}
             </View>
           }
         />
+        {databaseProfile === 'sandbox' ? (
+          <View style={styles.bannerWrap}>
+            <SandboxModeBanner />
+          </View>
+        ) : null}
 
         {isLoading ? (
           <View style={styles.center}>
-            <ActivityIndicator size="large" color={colors.light.text.primary} />
+            <ActivityIndicator size="large" color={themeColors.text.primary} />
+          </View>
+        ) : loadError ? (
+          <View style={styles.center}>
+            <Text style={[styles.heading, { color: themeColors.text.primary }]}>Не удалось загрузить темы</Text>
+            <AnimatedButton label="Повторить" onPress={() => void reload()} />
           </View>
         ) : unusedThemes.length === 0 && !theme ? (
           <View style={styles.center}>
-            <Text style={styles.heading}>Ты уже написала письма по всем темам</Text>
-            {hasExisting ? (
-              <AnimatedButton label="Открыть сегодняшнее письмо" onPress={() => void openExisting()} />
-            ) : (
-              <Text style={styles.emptyHint}>Можно найти тему в поиске или добавить свою.</Text>
-            )}
+            <Text style={[styles.heading, { color: themeColors.text.primary }]}>Ты уже написала письма по всем темам</Text>
+            <Text style={[styles.emptyHint, { color: themeColors.text.secondary }]}>
+              Можно найти тему в поиске или добавить свою.
+            </Text>
             <View style={styles.emptyAction}>
               <AnimatedButton label="Найти или добавить тему" onPress={() => setPickerOpen(true)} />
             </View>
           </View>
         ) : (
           <View style={styles.body}>
-            <Text style={styles.heading}>Твоя тема на сегодня:</Text>
+            <Text style={[styles.heading, { color: themeColors.text.primary }]}>Тема письма:</Text>
             {theme ? (
-              <AnimatedText
-                key={`${theme.id}-${runId}`}
-                delay={DIARY_THEME_REVEAL_DELAY_MS}
-                duration={DIARY_THEME_REVEAL_MS}
-                style={styles.themeText}
-                initialColor={colors.light.text.primary}
-              >
-                {`«${theme.title}»`}
-              </AnimatedText>
+              <ThemeRandomizer
+                key={runId}
+                pool={unusedThemes}
+                winner={theme}
+                spin={shouldSpin && unusedThemes.length > 1}
+                textStyle={{ color: themeColors.text.primary }}
+                onSettled={handleSettled}
+              />
             ) : null}
 
             {readyVisible && theme ? (
@@ -174,10 +177,10 @@ export function LetterThemeScreen({ navigation, route }: LetterThemeScreenProps)
         themes={themes}
         usedThemeIds={usedThemeIds}
         onClose={() => setPickerOpen(false)}
-        onSelect={applyTheme}
+        onSelect={(next) => applyTheme(next, false)}
         onCustomAdded={async (next) => {
           await reload();
-          applyTheme(next);
+          applyTheme(next, false);
         }}
       />
     </View>
@@ -201,9 +204,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  shuffleBusy: {
+    opacity: 0.35,
+  },
   emptyAction: {
     width: '100%',
     marginTop: 20,
+  },
+  bannerWrap: {
+    paddingHorizontal: layout.screenPadding,
   },
   center: {
     flex: 1,
@@ -221,17 +230,8 @@ const styles = StyleSheet.create({
   heading: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 22,
-    color: colors.light.text.primary,
     textAlign: 'center',
     marginBottom: 18,
-  },
-  themeText: {
-    fontFamily: typography.fontFamily.sansBold,
-    fontSize: 26,
-    lineHeight: 34,
-    color: colors.light.text.primary,
-    textAlign: 'center',
-    minHeight: 72,
   },
   readyWrap: {
     width: '100%',
@@ -244,7 +244,6 @@ const styles = StyleSheet.create({
   emptyHint: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
-    color: colors.light.text.secondary,
     textAlign: 'center',
     marginTop: 12,
     lineHeight: 22,

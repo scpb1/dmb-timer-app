@@ -14,7 +14,8 @@ import {
 import { Feather } from '@expo/vector-icons';
 
 import { insertCustomLetterTheme } from '@/services/database';
-import { colors } from '@/theme/colors';
+import { useAppTheme } from '@/theme';
+import type { ColorTokens } from '@/theme';
 import { typography } from '@/theme/typography';
 import {
   isCustomLetterThemeId,
@@ -41,6 +42,8 @@ export function LetterThemePickerModal({
   onSelect,
   onCustomAdded,
 }: LetterThemePickerModalProps) {
+  const theme = useAppTheme();
+  const styles = createThemePickerStyles(theme);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [adding, setAdding] = useState(false);
@@ -124,12 +127,12 @@ export function LetterThemePickerModal({
           </View>
 
           <View style={styles.searchWrap}>
-            <Feather name="search" size={16} color={colors.light.text.secondary} />
+            <Feather name="search" size={16} color={theme.text.secondary} />
             <TextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Найти тему"
-              placeholderTextColor={colors.light.input.placeholder}
+              placeholderTextColor={theme.input.placeholder}
               style={styles.searchInput}
               autoCorrect={false}
               autoCapitalize="none"
@@ -146,7 +149,7 @@ export function LetterThemePickerModal({
                   setError(null);
                 }}
                 placeholder="Название своей темы"
-                placeholderTextColor={colors.light.input.placeholder}
+                placeholderTextColor={theme.input.placeholder}
                 style={styles.addInput}
                 maxLength={LETTER_THEME_TITLE_MAX_LENGTH}
                 autoFocus
@@ -165,7 +168,7 @@ export function LetterThemePickerModal({
                 accessibilityLabel="Сохранить тему"
               >
                 {saving ? (
-                  <ActivityIndicator color={colors.light.text.primary} />
+                  <ActivityIndicator color={theme.text.primary} />
                 ) : (
                   <Text style={styles.saveButtonText}>Добавить и выбрать</Text>
                 )}
@@ -214,7 +217,8 @@ export function LetterThemePickerModal({
   );
 }
 
-const styles = StyleSheet.create({
+function createThemePickerStyles(theme: ColorTokens) {
+  return StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -224,7 +228,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   sheet: {
-    backgroundColor: '#FCF7DF',
+    backgroundColor: theme.background.start,
     borderTopLeftRadius: 4,
     borderTopRightRadius: 4,
     height: '88%',
@@ -243,16 +247,16 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
     fontWeight: '600',
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   headerAction: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     minWidth: 64,
   },
   headerConfirm: {
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     fontWeight: '600',
     textAlign: 'right',
   },
@@ -273,7 +277,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     paddingVertical: 10,
   },
   addWrap: {
@@ -283,7 +287,7 @@ const styles = StyleSheet.create({
   addInput: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     borderWidth: 1,
     borderColor: 'rgba(167, 154, 138, 0.4)',
     borderRadius: 4,
@@ -294,21 +298,21 @@ const styles = StyleSheet.create({
   charCount: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     textAlign: 'right',
     marginTop: 4,
   },
   error: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 14,
-    color: colors.light.text.accent,
+    color: theme.text.accent,
     marginTop: 6,
   },
   saveButton: {
     marginTop: 10,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: colors.light.text.primary,
+    borderColor: theme.text.primary,
     backgroundColor: 'rgba(255, 255, 255, 0.6)',
     paddingVertical: 12,
     alignItems: 'center',
@@ -317,7 +321,7 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
     fontWeight: '600',
-    color: colors.light.text.primary,
+    color: theme.text.primary,
   },
   listContent: {
     paddingHorizontal: 12,
@@ -326,7 +330,7 @@ const styles = StyleSheet.create({
   empty: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 15,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     textAlign: 'center',
     marginTop: 24,
     paddingHorizontal: 20,
@@ -347,16 +351,17 @@ const styles = StyleSheet.create({
   rowTitle: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 16,
-    color: colors.light.text.primary,
+    color: theme.text.primary,
     lineHeight: 22,
   },
   rowTitleUsed: {
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
   },
   rowMeta: {
     fontFamily: typography.fontFamily.sans,
     fontSize: 12,
-    color: colors.light.text.secondary,
+    color: theme.text.secondary,
     marginTop: 2,
   },
-});
+  });
+}

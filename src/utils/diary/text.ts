@@ -1,7 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import { TextStyle } from 'react-native';
 
-import { typography } from '@/theme/typography';
 import {
   DEFAULT_DIARY_TEXT_STYLE,
   DIARY_DEFAULT_PHOTO_RATIO,
@@ -14,6 +13,7 @@ import {
 } from '@/types/diary';
 
 import { clampPhotoRatio } from '@/utils/diary/photo';
+import { resolveDiaryFontFamily } from '@/utils/diaryFonts';
 
 export function createDiaryId(): string {
   return Crypto.randomUUID();
@@ -28,30 +28,21 @@ export function stylesEqual(a: DiaryTextStyle, b: DiaryTextStyle): boolean {
     a.fontId === b.fontId &&
     a.fontSize === b.fontSize &&
     a.color.toUpperCase() === b.color.toUpperCase() &&
-    a.bold === b.bold &&
     a.italic === b.italic &&
-    a.underline === b.underline
+    a.underline === b.underline &&
+    (a.highlight ?? '').toUpperCase() === (b.highlight ?? '').toUpperCase()
   );
-}
-
-export function resolveDiaryFontFamily(
-  fontId: DiaryTextStyle['fontId'],
-  bold = false,
-): string {
-  if (fontId === 'system') {
-    return bold ? typography.fontFamily.sansBold : typography.fontFamily.sans;
-  }
-
-  return typography.fontFamily.sans;
 }
 
 export function toRnTextStyle(style: DiaryTextStyle): TextStyle {
   return {
-    fontFamily: resolveDiaryFontFamily(style.fontId, style.bold),
+    fontFamily: resolveDiaryFontFamily(style.fontId),
     fontSize: style.fontSize,
+    lineHeight: Math.round(style.fontSize * 1.55),
     color: style.color,
-    fontStyle: 'normal',
+    fontStyle: style.italic ? 'italic' : 'normal',
     textDecorationLine: style.underline ? 'underline' : 'none',
+    backgroundColor: style.highlight || undefined,
   };
 }
 
@@ -121,6 +112,34 @@ export function isDocumentBlank(document: DiaryDocument): boolean {
     }
     return flattenSpans(block.spans).trim().length === 0;
   });
+}
+
+/** Сплошной текст документа для превью карточки. */
+export function documentPreviewText(document: DiaryDocument | null | undefined): string {
+  if (!document || !Array.isArray(document.blocks)) {
+    return '';
+  }
+
+  return document.blocks
+    .map((block) => (block?.type === 'paragraph' ? flattenSpans(block.spans) : ''))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Сколько символов превью храним в ленте. Две строки карточки длиннее не показывают. */
+const DIARY_LIST_PREVIEW_LIMIT = 160;
+
+export function diaryListPreview(document: DiaryDocument | null | undefined): string {
+  const text = documentPreviewText(document);
+  if (text.length <= DIARY_LIST_PREVIEW_LIMIT) {
+    return text;
+  }
+  return `${text.slice(0, DIARY_LIST_PREVIEW_LIMIT).trimEnd()}…`;
+}
+
+export function documentHasImages(document: DiaryDocument | null | undefined): boolean {
+  return Boolean(document?.blocks?.some((block) => block?.type === 'image'));
 }
 
 export function normalizeSpans(

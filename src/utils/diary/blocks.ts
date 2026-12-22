@@ -1,10 +1,74 @@
+import { format, startOfDay } from 'date-fns';
+
 import type { DiaryBlock, DiaryImageBlock, DiaryTextStyle } from '@/types/diary';
+import type { DddCountMode } from '@/types/timer';
+import { displayedRemainingDdd } from '@/utils/timer/centerDisplay';
+import { calculateServiceProgress } from '@/utils/timer/progress';
 
 import { createEmptyParagraph, isParagraphEmpty } from '@/utils/diary/text';
 
-export function parseDateStamp(stamp: string): Date {
+const DIARY_DATE_STAMP = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isDiaryDateStamp(stamp: string | null | undefined): stamp is string {
+  if (!stamp || !DIARY_DATE_STAMP.test(stamp)) {
+    return false;
+  }
+
   const [year, month, day] = stamp.split('-').map(Number);
-  return new Date(year, (month || 1) - 1, day || 1);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+export function todayDiaryDateStamp(): string {
+  return format(new Date(), 'yyyy-MM-dd');
+}
+
+/** Нормализует дату страницы: битая или будущая становится сегодняшней. */
+export function resolveDiaryDateStamp(stamp: string | null | undefined): string {
+  const today = todayDiaryDateStamp();
+  if (!isDiaryDateStamp(stamp) || stamp > today) {
+    return today;
+  }
+  return stamp;
+}
+
+export function parseDateStamp(stamp: string): Date {
+  const safe = resolveDiaryDateStamp(stamp);
+  const [year, month, day] = safe.split('-').map(Number);
+  return startOfDay(new Date(year, month - 1, day));
+}
+
+function noonOnDiaryStamp(stamp: string): Date {
+  const [year, month, day] = stamp.split('-').map(Number);
+  return new Date(year, month - 1, day, 12, 0, 0, 0);
+}
+
+/**
+ * Подпись счёта на дату записи.
+ * До призыва — «N ддп», в службе — «N ддд», в день дембеля — «дембель», после — «N дпд».
+ * Число ддд совпадает с режимом таймера: календарные дни или полные сутки на полдень этой даты.
+ * Без даты дембеля подписи нет: не к чему привязать день.
+ */
+export function diaryEntryCountLabel(
+  stamp: string,
+  demobilizationDate: Date | null | undefined,
+  enlistmentDate: Date | null | undefined = null,
+  dddCountMode: DddCountMode = 'calendar',
+): string | null {
+  if (!demobilizationDate || !isDiaryDateStamp(stamp)) {
+    return null;
+  }
+
+  const atNoon = noonOnDiaryStamp(stamp);
+  const progress = calculateServiceProgress(enlistmentDate ?? atNoon, demobilizationDate, atNoon);
+
+  if (enlistmentDate && progress.phase === 'before') {
+    return `${progress.daysUntilStart} ддп`;
+  }
+  if (progress.phase === 'after') {
+    return progress.daysAfterEnd === 0 ? 'дембель' : `${progress.daysAfterEnd} дпд`;
+  }
+  return `${displayedRemainingDdd(progress, dddCountMode)} ддд`;
 }
 
 export function insertImageAtCursor(
