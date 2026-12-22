@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format, isValid, startOfDay } from 'date-fns';
+import { addMonths, differenceInCalendarDays, differenceInMonths, format, isValid, startOfDay } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
 export type TimerPhase = 'before' | 'active' | 'after';
@@ -106,6 +106,120 @@ export function inflectMonths(count: number): string {
     case 'many':
       return 'месяцев';
   }
+}
+
+export function inflectWeeks(count: number): string {
+  return inflectCount(count, 'неделя', 'недели', 'недель');
+}
+
+/** Целые календарные месяцы и оставшиеся дни между полуночами двух дат. */
+export function calendarMonthParts(from: Date, to: Date): { months: number; days: number } {
+  const start = startOfDay(from);
+  const end = startOfDay(to);
+  if (end.getTime() <= start.getTime()) {
+    return { months: 0, days: 0 };
+  }
+  const months = Math.max(0, differenceInMonths(end, start));
+  const days = Math.max(0, differenceInCalendarDays(end, addMonths(start, months)));
+  return { months, days };
+}
+
+export interface ServiceWeekMonthUnits {
+  daysPassed: number;
+  daysLeft: number;
+  totalWeeks: number;
+  passedWeeks: number;
+  leftWeeks: number;
+  passedWeekDays: number;
+  leftWeekDays: number;
+  totalMonths: number;
+  fullMonthsPassed: number;
+  monthsLeft: number;
+  passedMonthDays: number;
+  leftMonthDays: number;
+  monthPartialCurrent: boolean;
+}
+
+export function calculateServiceWeekMonthUnits(
+  enlistmentDate: Date,
+  demobilizationDate: Date,
+  now: Date = new Date(),
+): ServiceWeekMonthUnits & Pick<ServiceProgress, 'phase' | 'daysUntilStart' | 'daysAfterEnd'> {
+  const progress = calculateServiceProgress(enlistmentDate, demobilizationDate, now);
+  const enlistment = startOfDay(enlistmentDate);
+  const demobilization = startOfDay(demobilizationDate);
+  const today = startOfDay(now);
+
+  const totalWeeks = Math.max(1, Math.floor(progress.totalDays / 7));
+  const totalMonths = Math.max(1, differenceInMonths(demobilization, enlistment));
+
+  const passedParts =
+    progress.phase === 'before'
+      ? { months: 0, days: 0 }
+      : progress.phase === 'after'
+        ? calendarMonthParts(enlistment, demobilization)
+        : calendarMonthParts(enlistment, today);
+  const leftParts =
+    progress.phase === 'after'
+      ? { months: 0, days: 0 }
+      : progress.phase === 'before'
+        ? calendarMonthParts(today, enlistment)
+        : calendarMonthParts(today, demobilization);
+
+  const passedWeeks =
+    progress.phase === 'before' ? 0 : progress.phase === 'after' ? totalWeeks : Math.floor(progress.daysPassed / 7);
+  const passedWeekDays =
+    progress.phase === 'before' ? 0 : progress.phase === 'after' ? progress.totalDays % 7 : progress.daysPassed % 7;
+  const leftWeekDays =
+    progress.phase === 'after'
+      ? 0
+      : progress.phase === 'before'
+        ? progress.daysUntilStart % 7
+        : progress.daysLeft % 7;
+  const leftWeeks =
+    progress.phase === 'after'
+      ? 0
+      : progress.phase === 'before'
+        ? Math.floor(progress.daysUntilStart / 7)
+        : Math.floor(progress.daysLeft / 7);
+
+  const fullMonthsPassed = progress.phase === 'after' ? totalMonths : passedParts.months;
+  const monthPartialCurrent = progress.phase === 'active' && passedParts.days > 0;
+
+  return {
+    phase: progress.phase,
+    daysPassed: progress.daysPassed,
+    daysLeft: progress.daysLeft,
+    daysUntilStart: progress.daysUntilStart,
+    daysAfterEnd: progress.daysAfterEnd,
+    totalWeeks,
+    passedWeeks,
+    leftWeeks,
+    passedWeekDays,
+    leftWeekDays,
+    totalMonths,
+    fullMonthsPassed,
+    monthsLeft: leftParts.months,
+    passedMonthDays: passedParts.days,
+    leftMonthDays: leftParts.days,
+    monthPartialCurrent,
+  };
+}
+
+export function formatWeeksAndDays(units: number, remainderDays: number): string {
+  const parts = [`${units} ${inflectWeeks(units)}`];
+  if (remainderDays > 0) {
+    parts.push(`${remainderDays} ${inflectDays(remainderDays)}`);
+  }
+  return parts.join(' ');
+}
+
+export function formatMonthsAndDays(units: number, remainderDays: number): string {
+  const parts = [`${units} ${inflectMonths(units)}`];
+  if (remainderDays > 0) {
+    parts.push(`${remainderDays} ${inflectDays(remainderDays)}`);
+  }
+  return parts.join(' ');
 }
 
 export function getTimeBreakdown(from: Date, to: Date): TimeBreakdown {

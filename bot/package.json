@@ -6,7 +6,7 @@
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "import-json": "tsx src/importJson.ts",
-    "test": "tsx --test src/audit.test.ts src/chatSchedule.test.ts src/events.test.ts src/timerSettingsParse.test.ts",
+    "test": "tsx --test src/audit.test.ts src/chatSchedule.test.ts src/events.test.ts src/serviceUnits.test.ts src/timerSettingsParse.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

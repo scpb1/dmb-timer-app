@@ -57,6 +57,8 @@ export type TimerAsk =
   | { kind: 'id'; telegramId: number };
 
 export const TIMER_WORD = 'ддд';
+export const WEEKS_WORD = 'ндд';
+export const MONTHS_WORD = 'мдд';
 export const NEAREST_EVENT_WORD = 'ближайшее событие';
 export const NEAREST_EVENTS_WORD = 'ближайшие события';
 export const CALENDAR_WORD = 'календарь';
@@ -169,6 +171,14 @@ export function parseMentionAsk(
 
 export function parseTimerAsk(text: string, entities?: readonly TimerMentionEntity[]): TimerAsk | null {
   return parseMentionAsk(TIMER_WORD, text, entities);
+}
+
+export function parseWeeksAsk(text: string, entities?: readonly TimerMentionEntity[]): TimerAsk | null {
+  return parseMentionAsk(WEEKS_WORD, text, entities);
+}
+
+export function parseMonthsAsk(text: string, entities?: readonly TimerMentionEntity[]): TimerAsk | null {
+  return parseMentionAsk(MONTHS_WORD, text, entities);
 }
 
 export function parseNearestEventAsk(text: string, entities?: readonly TimerMentionEntity[]): TimerAsk | null {

@@ -11,6 +11,7 @@ import type { BotContext } from './context';
 import { resetStep } from './context';
 import { presentChatUsers, deliverChatDigest, deliverChatHolidays } from './digest';
 import type { TimerAsk } from './mention';
+import { mainKeyboard } from './keyboards';
 import { forgetDeleteList, replyHere } from './messaging';
 import { replyTerm } from './privateProfile';
 import { buildActiveRosterMessages, buildAllRosterMessages } from './roster';
@@ -312,7 +313,12 @@ export async function showGroupAllRoster(ctx: BotContext): Promise<void> {
   await showGroupRoster(ctx, buildAllRosterMessages);
 }
 
-export async function replyGroupTerm(ctx: BotContext, ask: TimerAsk = { kind: 'self' }): Promise<void> {
+async function replyGroupServiceMessage(
+  ctx: BotContext,
+  ask: TimerAsk,
+  selfText: (user: UserRecord, timeZone: string) => string,
+  otherText: (user: UserRecord, timeZone: string) => string,
+): Promise<void> {
   const connected = await requireGroupMember(ctx);
   if (!connected) {
     return;
@@ -323,10 +329,35 @@ export async function replyGroupTerm(ctx: BotContext, ask: TimerAsk = { kind: 's
   }
   const timeZone = await groupTimeZone(connected.chatId);
   const text =
-    target.telegramId === connected.user.telegramId
-      ? copy.termMessage(connected.user, new Date(), undefined, timeZone)
-      : copy.groupTermForPerson(target, timeZone);
+    target.telegramId === connected.user.telegramId ? selfText(connected.user, timeZone) : otherText(target, timeZone);
   await replyHere(ctx, text, { parse_mode: 'HTML' });
+}
+
+export async function replyGroupTerm(ctx: BotContext, ask: TimerAsk = { kind: 'self' }): Promise<void> {
+  await replyGroupServiceMessage(
+    ctx,
+    ask,
+    (user, timeZone) => copy.termMessage(user, new Date(), undefined, timeZone),
+    (user, timeZone) => copy.groupTermForPerson(user, timeZone),
+  );
+}
+
+export async function replyGroupWeeks(ctx: BotContext, ask: TimerAsk = { kind: 'self' }): Promise<void> {
+  await replyGroupServiceMessage(
+    ctx,
+    ask,
+    (user, timeZone) => copy.weeksMessage(user, new Date(), undefined, timeZone),
+    (user, timeZone) => copy.groupWeeksForPerson(user, timeZone),
+  );
+}
+
+export async function replyGroupMonths(ctx: BotContext, ask: TimerAsk = { kind: 'self' }): Promise<void> {
+  await replyGroupServiceMessage(
+    ctx,
+    ask,
+    (user, timeZone) => copy.monthsMessage(user, new Date(), undefined, timeZone),
+    (user, timeZone) => copy.groupMonthsForPerson(user, timeZone),
+  );
 }
 
 export async function showTerm(ctx: BotContext): Promise<void> {
@@ -337,6 +368,39 @@ export async function showTerm(ctx: BotContext): Promise<void> {
   await forgetDeleteList(ctx);
   resetStep(ctx);
   await replyTerm(ctx, await currentUser(ctx));
+}
+
+async function showPrivateServiceReply(
+  ctx: BotContext,
+  build: (user: UserRecord) => string,
+): Promise<void> {
+  if (!isPrivateChat(ctx.chat)) {
+    return;
+  }
+  const user = await currentUser(ctx);
+  if (!user || !hasServiceDates(user)) {
+    await replyTerm(ctx, user);
+    return;
+  }
+  await forgetDeleteList(ctx);
+  resetStep(ctx);
+  await ctx.reply(build(user), { reply_markup: mainKeyboard(), parse_mode: 'HTML' });
+}
+
+export async function showWeeks(ctx: BotContext): Promise<void> {
+  if (!isPrivateChat(ctx.chat)) {
+    await replyGroupWeeks(ctx);
+    return;
+  }
+  await showPrivateServiceReply(ctx, (user) => copy.weeksMessage(user));
+}
+
+export async function showMonths(ctx: BotContext): Promise<void> {
+  if (!isPrivateChat(ctx.chat)) {
+    await replyGroupMonths(ctx);
+    return;
+  }
+  await showPrivateServiceReply(ctx, (user) => copy.monthsMessage(user));
 }
 
 export async function onMyChatMember(ctx: BotContext): Promise<void> {

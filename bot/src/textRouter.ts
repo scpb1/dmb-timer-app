@@ -8,7 +8,9 @@ import {
   registerGroupMember,
   replyGroupCalendar,
   replyGroupNearest,
+  replyGroupMonths,
   replyGroupTerm,
+  replyGroupWeeks,
   showGroupActiveRoster,
   showGroupAllRoster,
   showGroupCalendarAll,
@@ -18,14 +20,18 @@ import {
   handleTimerSettingsText,
   isTimerSettingsShowPhrase,
   showListsSettings,
+  showMonths,
   showTerm,
+  showWeeks,
 } from './groupActions';
 import { feedbackKindKeyboard, mainKeyboard } from './keyboards';
 import {
   CALENDAR_WORD,
   NEAREST_EVENT_WORD,
   NEAREST_EVENTS_WORD,
+  MONTHS_WORD,
   TIMER_WORD,
+  WEEKS_WORD,
   askFromReply,
   defaultMonthAnchor,
   isActiveRosterPhrase,
@@ -37,8 +43,10 @@ import {
   isSummaryWord,
   parseCalendarChatAsk,
   parseCalendarPersonAsk,
+  parseMonthsAsk,
   parseNearestEventAsk,
   parseTimerAsk,
+  parseWeeksAsk,
   type TimerAsk,
 } from './mention';
 import { forgetDeleteList } from './messaging';
@@ -208,6 +216,22 @@ export async function handleText(ctx: TextContext): Promise<void> {
     parseTimerAsk(ctx.message.text, ctx.message.entities);
   if (timerAsk) {
     await routePersonAsk(ctx, timerAsk, () => showTerm(ctx), (ask) => replyGroupTerm(ctx, ask));
+    return;
+  }
+
+  const weeksAsk =
+    (replyUserId ? askFromReply(text, [WEEKS_WORD], replyUserId) : null) ??
+    parseWeeksAsk(ctx.message.text, ctx.message.entities);
+  if (weeksAsk) {
+    await routePersonAsk(ctx, weeksAsk, () => showWeeks(ctx), (ask) => replyGroupWeeks(ctx, ask));
+    return;
+  }
+
+  const monthsAsk =
+    (replyUserId ? askFromReply(text, [MONTHS_WORD], replyUserId) : null) ??
+    parseMonthsAsk(ctx.message.text, ctx.message.entities);
+  if (monthsAsk) {
+    await routePersonAsk(ctx, monthsAsk, () => showMonths(ctx), (ask) => replyGroupMonths(ctx, ask));
     return;
   }
 

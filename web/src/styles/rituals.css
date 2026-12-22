@@ -153,21 +153,72 @@
   color: inherit;
 }
 
-.ritual-units {
+.ritual-split {
   display: grid;
-  grid-template-columns: 1.2fr 72px 72px;
-  gap: 8px;
-  align-items: center;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
-.ritual-units b,
-.ritual-units span {
+.ritual-unit-col {
+  text-align: center;
+}
+
+.ritual-unit-col.is-accent .ritual-kicker {
+  color: var(--text-accent);
+}
+
+.ritual-unit-col.is-accent .ritual-unit-value {
+  color: var(--text-accent);
+}
+
+.ritual-unit-row {
+  padding: 10px 0;
+}
+
+.ritual-unit-row + .ritual-unit-row {
+  border-top: 1px solid var(--overlay-border);
+}
+
+.ritual-unit-value {
+  font-size: 18px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.ritual-units .ritual-num {
-  text-align: right;
-  font-weight: 700;
+.ritual-unit-label {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ritual-ladder {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.ritual-ladder-row {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.ritual-ladder-row b {
+  font-size: 14px;
+}
+
+.ritual-ladder-row span {
+  font-size: 12px;
+}
+
+.ritual-ladder-row.is-done {
+  color: var(--text-primary);
+}
+
+.ritual-ladder-row.is-current {
+  color: var(--text-accent);
 }
 
 .ritual-fun {

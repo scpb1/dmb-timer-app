@@ -45,6 +45,7 @@ const MORE_ITEMS: { id: MainTab; title: string; hint: string }[] = [
 ];
 
 const RITUAL_TABS = new Set<MainTab>(['centimeter', 'pack', 'medals']);
+const SHOW_SERVICE_BUTTON = false;
 
 function MainApp({
   storage,
@@ -219,7 +220,7 @@ function MainApp({
                 onDismissInstallPromo={
                   fullMode ? () => patchFull({ installPromoDismissed: true }) : undefined
                 }
-                onOpenService={() => setServiceOpen(true)}
+                onOpenService={SHOW_SERVICE_BUTTON ? () => setServiceOpen(true) : undefined}
               />
             ) : null}
             {tab === 'holidays' ? (
@@ -320,8 +321,8 @@ function MainApp({
         ) : null}
       </div>
 
-      {serviceOpen ? (
-        <ServiceSheet storage={storage} onClose={() => setServiceOpen(false)} onOpen={openTab} />
+      {SHOW_SERVICE_BUTTON && serviceOpen ? (
+        <ServiceSheet storage={storage} onClose={() => setServiceOpen(false)} />
       ) : null}
       <MedalCelebration
         storage={storage}

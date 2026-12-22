@@ -16,3 +16,24 @@ export function starsLine(percent: number): string {
   ];
   return `${stars.join(' ')}   ${formatPercentLabel(clamped)}`;
 }
+
+/** Звёзды месяцев службы: полные месяцы — ★, текущий — подчёркнутый ☆, остальные — ☆. */
+export function serviceMonthsStarsLine(
+  totalMonths: number,
+  fullMonths: number,
+  hasCurrentPartial: boolean,
+): string {
+  const total = Math.max(1, totalMonths);
+  const full = Math.max(0, Math.min(total, fullMonths));
+  const stars: string[] = [];
+  for (let index = 0; index < total; index += 1) {
+    if (index < full) {
+      stars.push('★');
+    } else if (index === full && hasCurrentPartial) {
+      stars.push('<u>☆</u>');
+    } else {
+      stars.push('☆');
+    }
+  }
+  return `${stars.join(' ')}   ${full}/${total}`;
+}

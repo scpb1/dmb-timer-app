@@ -9,6 +9,7 @@ const PATHS: Record<string, string> = {
   'calendar-today': 'M5 5h14v15H5zM8 3v4M16 3v4M5 10h14M12 13v4',
   cellphone: 'M8 3h8v18H8zM11 18h2',
   check: 'M5 12l5 5L20 6',
+  circle: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
   'circle-outline': 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z',
   'clipboard-text-outline': 'M9 4h6v3H9zM8 5H6v16h12V5h-2M9 12h6M9 16h4',
   'clock-outline': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v6l4 2',
@@ -51,11 +52,12 @@ const PATHS: Record<string, string> = {
 
 export function RitualIcon({ name, size = 22 }: { name: string; size?: number }) {
   const d = PATHS[name] ?? PATHS['circle-outline'];
+  const filled = name === 'circle';
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="ritual-icon">
       <path
         d={d}
-        fill="none"
+        fill={filled ? 'currentColor' : 'none'}
         stroke="currentColor"
         strokeWidth="1.7"
         strokeLinecap="round"

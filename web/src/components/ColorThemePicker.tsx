@@ -1,10 +1,8 @@
-import { COLOR_THEMES } from '@/theme/themes';
+import { COLOR_THEMES, USER_VISIBLE_COLOR_THEME_COUNT } from '@/theme/themes';
 import { COLOR_THEME_IDS, type AppColorTheme, type ColorThemeId } from '@/theme/tokens';
 
 import { useWebTheme } from '../theme/WebThemeProvider';
 import './ColorThemePicker.css';
-
-const VISIBLE_THEME_COUNT = 21;
 
 function ThemeSwatchGrid({
   items,
@@ -58,7 +56,7 @@ export function ColorThemePicker({
   onSelect: (id: ColorThemeId) => void;
 }) {
   const byId = new Map(COLOR_THEMES.map((t) => [t.id, t] as const));
-  const visibleThemes = COLOR_THEME_IDS.slice(0, VISIBLE_THEME_COUNT)
+  const visibleThemes = COLOR_THEME_IDS.slice(0, USER_VISIBLE_COLOR_THEME_COUNT)
     .map((id) => byId.get(id))
     .filter((t): t is AppColorTheme => t != null);
   const lightThemes = visibleThemes.filter((item) => item.scheme === 'light');

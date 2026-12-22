@@ -2,7 +2,7 @@ import { addDays, differenceInCalendarDays, format, startOfDay } from 'date-fns'
 import { ru } from 'date-fns/locale';
 
 import { withLead, withOneSlot, withThanks, withTrail } from './address';
-import { starsLine } from './bars';
+import { serviceMonthsStarsLine, starsLine } from './bars';
 import { channelUrl, subscriptionRequired } from './config';
 import {
   EVENT_NAME_MAX_LENGTH,
@@ -23,9 +23,12 @@ import { autoScheduleEnabled, formatClock, scheduleSummaryLine } from './chatSch
 import { coupleHtml, coupleLinkHtml, escapeHtml, personHtml, userLinkHtml } from './mention';
 import {
   calculateServiceProgress,
+  calculateServiceWeekMonthUnits,
   formatClockLines,
   formatDays,
   formatHumanDate,
+  formatMonthsAndDays,
+  formatWeeksAndDays,
   fromIsoDay,
   inflectCount,
   passedHeading,
@@ -188,6 +191,43 @@ function timeBlock(label: string, breakdown: TimeBreakdown): string[] {
   return [`${boldText(label)}: ${formatDays(breakdown.days)}`, '', ...formatClockLines(breakdown)];
 }
 
+function passedRemainingUnitLines(
+  passedLabel: string,
+  remainingLabel: string,
+  passedText: string,
+  remainingText: string,
+): string[] {
+  return [
+    `${boldText(passedLabel)}: ${passedText}`,
+    `${boldText(remainingLabel)}: ${remainingText}`,
+  ];
+}
+
+function serviceUnitsEnvelope(
+  user: UserRecord,
+  now: Date,
+  timeZone: string,
+  buildActive: (
+    dates: string,
+    units: ReturnType<typeof calculateServiceWeekMonthUnits>,
+    today: Date,
+  ) => string[],
+): string | null {
+  if (!user.enlistmentDate || !user.demobilizationDate) {
+    return needDates(user.userName);
+  }
+  const clock = zonedNow(timeZone, now);
+  const today = zonedToday(timeZone, now);
+  const enlistment = fromIsoDay(user.enlistmentDate);
+  const demobilization = fromIsoDay(user.demobilizationDate);
+  if (!enlistment || !demobilization) {
+    return needDates(user.userName);
+  }
+  const dates = `${formatDotDate(enlistment)} – ${formatDotDate(demobilization)}`;
+  const units = calculateServiceWeekMonthUnits(enlistment, demobilization, clock);
+  return buildActive(dates, units, today).join('\n');
+}
+
 function formatNextEventNameAndTiming(event: DisplayEvent, today: Date): {
   name: string;
   date: string;
@@ -306,6 +346,154 @@ export function termMessage(
   }
   appendNextEventLine(lines, user, today);
   return lines.join('\n');
+}
+
+export function weeksMessage(
+  user: UserRecord,
+  now = new Date(),
+  subjectHtml?: string,
+  timeZone: string = user.timeZone,
+): string {
+  return (
+    serviceUnitsEnvelope(user, now, timeZone, (dates, units, today) => {
+      const passedLabel = passedHeading(units.passedWeeks);
+      const remainingLabel = remainingHeading(units.leftWeeks);
+
+      if (units.phase === 'before') {
+        const lines = [termTitle('💔', 'Служба скоро', subjectHtml), ''];
+        if (units.daysUntilStart === 1) {
+          lines.push('Завтра призыв', '');
+        }
+        lines.push(
+          ...passedRemainingUnitLines(
+            passedLabel,
+            'До призыва осталось',
+            formatWeeksAndDays(0, 0),
+            formatWeeksAndDays(units.leftWeeks, units.leftWeekDays),
+          ),
+        );
+        appendNextEventLine(lines, user, today);
+        return lines;
+      }
+
+      if (units.phase === 'after') {
+        const lines = [
+          termTitle('🎖️', 'Служба завершена!', subjectHtml),
+          '',
+          dates,
+          '',
+          `${units.passedWeeks}/${units.totalWeeks}`,
+          '',
+        ];
+        if (units.daysAfterEnd === 0) {
+          lines.push('Сегодня дембель', '');
+        }
+        lines.push(
+          ...passedRemainingUnitLines(
+            'Прошло с дембеля',
+            remainingLabel,
+            formatWeeksAndDays(units.passedWeeks, units.passedWeekDays),
+            formatWeeksAndDays(0, 0),
+          ),
+        );
+        return lines;
+      }
+
+      const lines = [
+        termTitle('🪖', 'Недели службы', subjectHtml),
+        '',
+        dates,
+        '',
+        `${units.passedWeeks}/${units.totalWeeks}`,
+        '',
+        ...passedRemainingUnitLines(
+          passedLabel,
+          remainingLabel,
+          formatWeeksAndDays(units.passedWeeks, units.passedWeekDays),
+          formatWeeksAndDays(units.leftWeeks, units.leftWeekDays),
+        ),
+      ];
+      if (units.daysPassed === 0) {
+        lines.push('', 'Сегодня призыв');
+      }
+      if (units.daysLeft === 1) {
+        lines.push('Завтра дембель');
+      }
+      appendNextEventLine(lines, user, today);
+      return lines;
+    }) ?? needDates(user.userName)
+  );
+}
+
+export function monthsMessage(
+  user: UserRecord,
+  now = new Date(),
+  subjectHtml?: string,
+  timeZone: string = user.timeZone,
+): string {
+  return (
+    serviceUnitsEnvelope(user, now, timeZone, (dates, units, today) => {
+      const passedLabel = passedHeading(units.fullMonthsPassed);
+      const remainingLabel = remainingHeading(units.monthsLeft);
+      const stars = serviceMonthsStarsLine(units.totalMonths, units.fullMonthsPassed, units.monthPartialCurrent);
+
+      if (units.phase === 'before') {
+        const lines = [termTitle('💔', 'Служба скоро', subjectHtml), ''];
+        if (units.daysUntilStart === 1) {
+          lines.push('Завтра призыв', '');
+        }
+        lines.push(
+          ...passedRemainingUnitLines(
+            passedLabel,
+            'До призыва осталось',
+            formatMonthsAndDays(0, 0),
+            formatMonthsAndDays(units.monthsLeft, units.leftMonthDays),
+          ),
+        );
+        appendNextEventLine(lines, user, today);
+        return lines;
+      }
+
+      if (units.phase === 'after') {
+        const lines = [termTitle('🎖️', 'Служба завершена!', subjectHtml), '', dates, '', stars, ''];
+        if (units.daysAfterEnd === 0) {
+          lines.push('Сегодня дембель', '');
+        }
+        lines.push(
+          ...passedRemainingUnitLines(
+            'Прошло с дембеля',
+            remainingLabel,
+            formatMonthsAndDays(units.fullMonthsPassed, 0),
+            formatMonthsAndDays(0, 0),
+          ),
+        );
+        return lines;
+      }
+
+      const lines = [
+        termTitle('🪖', 'Месяцы службы', subjectHtml),
+        '',
+        dates,
+        '',
+        stars,
+        '',
+        ...passedRemainingUnitLines(
+          passedLabel,
+          remainingLabel,
+          formatMonthsAndDays(units.fullMonthsPassed, units.passedMonthDays),
+          formatMonthsAndDays(units.monthsLeft, units.leftMonthDays),
+        ),
+      ];
+      if (units.daysPassed === 0) {
+        lines.push('', 'Сегодня призыв');
+      }
+      if (units.daysLeft === 1) {
+        lines.push('Завтра дембель');
+      }
+      appendNextEventLine(lines, user, today);
+      return lines;
+    }) ?? needDates(user.userName)
+  );
 }
 
 export function eventsMessages(user: UserRecord, now = new Date()): string[] {
@@ -1153,8 +1341,16 @@ export function groupTermForPerson(user: UserRecord, timeZone: string, now = new
   return termMessage(user, now, userLinkHtml(user), timeZone);
 }
 
+export function groupWeeksForPerson(user: UserRecord, timeZone: string, now = new Date()): string {
+  return weeksMessage(user, now, userLinkHtml(user), timeZone);
+}
+
+export function groupMonthsForPerson(user: UserRecord, timeZone: string, now = new Date()): string {
+  return monthsMessage(user, now, userLinkHtml(user), timeZone);
+}
+
 export function groupTimerOnlyInChat(): string {
-  return 'Чужой срок и события смотри в беседе: «ддд @имя», «ближайшее событие @имя» или ответь на сообщение этими словами';
+  return 'Чужой срок и события смотри в беседе: «ддд», «ндд», «мдд» или «ближайшее событие» с @имя, либо ответь на сообщение этими словами';
 }
 
 export function groupTimerUnknown(): string {
@@ -1162,7 +1358,7 @@ export function groupTimerUnknown(): string {
 }
 
 export function groupTimerAmbiguous(): string {
-  return 'По этому имени нашлось несколько человек. Ответь на сообщение нужного человека словом ддд или ближайшее событие';
+  return 'По этому имени нашлось несколько человек. Ответь на сообщение нужного человека словом ддд, ндд, мдд или ближайшее событие';
 }
 
 export function groupTimerNotInDigest(): string {

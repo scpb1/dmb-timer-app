@@ -3,28 +3,97 @@ import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
 
 import { buildServicePicture, formatAhead, formatMeasure, formatWhole } from '@/utils/serviceRituals';
-import { formatCount } from '@/utils/inflection';
+import type { RankStep, RankView, UnitId, UnitRow } from '@/utils/serviceRituals';
+import { formatCount, inflect, type InflectableNoun } from '@/utils/inflection';
 
 import { parseStoredDate, toIsoDate } from '../../storage/dates';
 import type { WebStorage } from '../../storage/schema';
 import { useServicePicture } from '../../hooks/useServicePicture';
-import { QuoteLine } from './QuoteLine';
 import { RitualIcon } from './RitualIcon';
 
 type SheetTab = 'today' | 'figures';
-type RitualTab = 'centimeter' | 'pack' | 'medals';
+
+const UNIT_NOUN: Record<UnitId, InflectableNoun> = {
+  months: 'month',
+  weeks: 'week',
+  days: 'day',
+  hours: 'hour',
+  minutes: 'minute',
+  seconds: 'second',
+};
+
+function rankWhen(step: RankStep): string {
+  if (step.isCurrent) {
+    return 'сейчас';
+  }
+  return `${step.reached ? '' : 'с '}${format(step.at, 'd MMM yyyy', { locale: ru })}`.trim();
+}
+
+function RankLadder({ rank }: { rank: RankView }) {
+  return (
+    <div className="ritual-ladder">
+      {rank.ladder.map((step) => (
+        <div
+          key={step.id}
+          className={`ritual-ladder-row${step.isCurrent ? ' is-current' : step.reached ? ' is-done' : ''}`}
+        >
+          <RitualIcon
+            name={step.isCurrent ? 'circle' : step.reached ? 'check' : 'circle-outline'}
+            size={14}
+          />
+          <b>{step.name}</b>
+          <span>{rankWhen(step)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function unitAmount(value: number, id: UnitId): number {
+  if (id === 'seconds') {
+    return Math.max(0, Math.floor(value));
+  }
+  return Math.round(value);
+}
+
+function UnitColumn({
+  title,
+  units,
+  side,
+  accent,
+}: {
+  title: string;
+  units: UnitRow[];
+  side: 'passed' | 'left';
+  accent?: boolean;
+}) {
+  const rows = units.filter((row) => row.id !== 'days');
+
+  return (
+    <section className={`card ritual-unit-col${accent ? ' is-accent' : ''}`}>
+      <p className="ritual-kicker">{title}</p>
+      {rows.map((row) => {
+        const amount = unitAmount(row[side], row.id);
+        return (
+          <div key={row.id} className="ritual-unit-row">
+            <div className="ritual-unit-value">{formatWhole(amount)}</div>
+            <div className="ritual-unit-label">{inflect(amount, UNIT_NOUN[row.id])}</div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 
 export function ServiceSheet({
   storage,
   onClose,
-  onOpen,
 }: {
   storage: WebStorage;
   onClose: () => void;
-  onOpen: (tab: RitualTab) => void;
 }) {
-  const picture = useServicePicture(storage);
   const [tab, setTab] = useState<SheetTab>('today');
+  const picture = useServicePicture(storage, tab === 'figures' ? 1000 : 30_000);
   const [previewIso, setPreviewIso] = useState(() => toIsoDate(new Date()));
 
   if (!picture || !storage.enlistmentDate || !storage.demobilizationDate) {
@@ -74,6 +143,7 @@ export function ServiceSheet({
         {tab === 'today' ? (
           <div className="ritual-stack">
             <section className="card">
+              <p className="ritual-kicker">Звание</p>
               <div className="ritual-row">
                 <RitualIcon name={picture.rank.icon} size={28} />
                 <div>
@@ -92,23 +162,7 @@ export function ServiceSheet({
                   </p>
                 </div>
               ) : null}
-            </section>
-
-            <section className="card">
-              <p className="ritual-kicker">Сегодня</p>
-              <div className="ritual-title">
-                {picture.today.phase === 'before'
-                  ? `До призыва ${formatAhead(picture.start.getTime() - picture.now.getTime())}`
-                  : picture.today.phase === 'after'
-                    ? 'Срок закрыт'
-                    : `День ${picture.today.dayNumber} из ${picture.today.totalDays}`}
-              </div>
-              <div className="ritual-track" style={{ marginTop: 12 }}>
-                <span style={{ width: `${Math.round(picture.today.dayRatio * 100)}%` }} />
-              </div>
-              <p className="ritual-body" style={{ marginTop: 6 }}>
-                Эти сутки прошли на {Math.round(picture.today.dayRatio * 100)}%
-              </p>
+              <RankLadder rank={picture.rank} />
             </section>
 
             <section className="card">
@@ -132,46 +186,6 @@ export function ServiceSheet({
                 </p>
               )}
             </section>
-
-            {picture.nextMedal ? (
-              <button type="button" className="card ritual-service-btn" onClick={() => onOpen('medals')}>
-                <span className="ritual-row">
-                  <RitualIcon name={picture.nextMedal.icon} />
-                  <span>
-                    <span className="ritual-kicker">Следующая медаль</span>
-                    <span className="ritual-title" style={{ display: 'block' }}>
-                      {picture.nextMedal.title}
-                    </span>
-                    <span className="ritual-body">
-                      через {formatAhead(picture.nextMedal.at.getTime() - picture.now.getTime())}
-                    </span>
-                  </span>
-                </span>
-              </button>
-            ) : null}
-
-            <div className="ritual-links">
-              <button type="button" className="ritual-link" onClick={() => onOpen('centimeter')}>
-                <RitualIcon name="content-cut" />
-                <span>
-                  <span className="ritual-title">Сантиметр</span>
-                  <span className="ritual-body" style={{ display: 'block' }}>
-                    {formatMeasure(picture.centimeter.left)} см
-                  </span>
-                </span>
-              </button>
-              <button type="button" className="ritual-link" onClick={() => onOpen('pack')}>
-                <RitualIcon name="layers-outline" />
-                <span>
-                  <span className="ritual-title">Пачка</span>
-                  <span className="ritual-body" style={{ display: 'block' }}>
-                    {formatMeasure(picture.pack.left)} лист.
-                  </span>
-                </span>
-              </button>
-            </div>
-
-            <QuoteLine seedIndex={picture.quoteIndex} />
           </div>
         ) : (
           <div className="ritual-stack">
@@ -182,30 +196,10 @@ export function ServiceSheet({
                   ? 'Срок закрыт'
                   : 'Отслужено и ещё впереди'}
             </p>
-            <section className="card" style={{ display: 'grid', gap: 10 }}>
-              <div className="ritual-units">
-                <span />
-                <span className="ritual-num" style={{ color: 'var(--text-accent)' }}>
-                  Прошло
-                </span>
-                <span className="ritual-num">Осталось</span>
-              </div>
-              {picture.units.map((row) => {
-                const total = row.passed + row.left;
-                return (
-                  <div key={row.label}>
-                    <div className="ritual-units">
-                      <span>{row.label}</span>
-                      <b className="ritual-num">{formatWhole(row.passed)}</b>
-                      <span className="ritual-num">{formatWhole(row.left)}</span>
-                    </div>
-                    <div className="ritual-track" style={{ marginTop: 6 }}>
-                      <span style={{ width: `${total === 0 ? 0 : Math.round((row.passed / total) * 100)}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
+            <div className="ritual-split">
+              <UnitColumn title="Прошло" units={picture.units} side="passed" accent />
+              <UnitColumn title="Осталось" units={picture.units} side="left" />
+            </div>
 
             {picture.fun.length > 0 ? (
               <div className="ritual-fun">
@@ -218,17 +212,6 @@ export function ServiceSheet({
                 ))}
               </div>
             ) : null}
-
-            <section className="card">
-              <p className="ritual-title">Когда будет процент</p>
-              {picture.milestones.map((mark) => (
-                <div key={mark.label} className="ritual-row" style={{ marginTop: 8 }}>
-                  <RitualIcon name={mark.reached ? 'check' : 'circle-outline'} size={16} />
-                  <b style={{ width: 64 }}>{mark.label}</b>
-                  <span className="ritual-body">{format(mark.at, 'd MMM yyyy', { locale: ru })}</span>
-                </div>
-              ))}
-            </section>
 
             <section className="card">
               <label className="field-label" htmlFor="service-preview-date">
