@@ -5,7 +5,6 @@ import {
   elapsedRemainingLabel,
   statCardUnitText,
 } from '@/components/timer/timerStatCardStyles';
-import type { TimerCenterDisplay } from '@/types/timer';
 import type { WidgetPreviewSize } from '@/types/widgets';
 import type { StatCardDisplay } from '@/utils/timerCalculations';
 import { useAppTheme } from '@/theme';
@@ -21,7 +20,6 @@ interface WidgetStatsDisplayProps {
   solo?: StatCardDisplay;
   soloTitle?: string;
   photoBackground?: boolean;
-  centerDisplay?: TimerCenterDisplay;
 }
 
 function StatBlock({
@@ -191,7 +189,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   titleCompact: {
-    fontSize: 13,
+    fontSize: 11,
   },
   primaryValue: {
     fontFamily: typography.fontFamily.display,
@@ -208,7 +206,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   unitLabelCompact: {
-    fontSize: 13,
+    fontSize: 11,
   },
   detailBlock: {
     marginTop: 12,
@@ -226,8 +224,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   detailLineCompact: {
-    fontSize: 12,
-    lineHeight: 15,
+    fontSize: 10,
+    lineHeight: 13,
   },
   divider: {},
   dividerWide: {

@@ -1,6 +1,6 @@
 import { addDays } from 'date-fns';
 
-import type { DisplayHoliday } from '@/types/holidays';
+import { PREDEFINED_HOLIDAY_IDS, type DisplayHoliday } from '@/types/holidays';
 import type { ActiveTimer } from '@/types/timer';
 import type { TimerUpcomingItem } from '@/utils/timerUpcoming';
 import {
@@ -35,11 +35,12 @@ export const WIDGET_SAMPLE_PASSED: TimeBreakdown = breakdowns.passed;
 export const WIDGET_SAMPLE_REMAINING: TimeBreakdown = breakdowns.remaining;
 
 export const WIDGET_SAMPLE_HOLIDAY: DisplayHoliday = {
-  id: 'widget-sample-holiday',
+  id: PREDEFINED_HOLIDAY_IDS.NEW_YEAR,
   name: 'Новый год',
   month: 1,
   day: 1,
   date: new Date(2027, 0, 1),
+  icon: 'pine-tree',
   isCustom: false,
   isPast: false,
 };

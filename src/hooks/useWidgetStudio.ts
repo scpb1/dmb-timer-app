@@ -20,21 +20,19 @@ import {
   type WidgetStudioSettings,
 } from '@/types/widgets';
 import { getConfig, setConfig } from '@/services/database';
-import { removeWidgetBackground } from '@/utils/widgetBackground';
+import { dropWidgetBackgroundIfUnused } from '@/utils/widgetBackground';
 import { logger } from '@/utils/logger';
 import {
   parseWidgetStudioSettings,
   serializeWidgetStudioSettings,
-  widgetBackgroundUris,
 } from '@/utils/widgetStudio';
-import { homeWidgetName } from '@/utils/widgetDraft';
+import { homeWidgetName, parseWidgetDraft } from '@/utils/widgetDraft';
 import { resolveWidgetBackgroundImage } from '@/utils/widgetBackgroundCrop';
-import { sweepHomeWidgetCrops } from '@/utils/timerWidget';
+import { refreshHomeWidgets, sweepHomeWidgetCrops } from '@/utils/timerWidget';
 import {
+  dropPendingPin,
   enqueuePendingPin,
-  loadWidgetInstanceStore,
-  saveWidgetInstanceStore,
-  widgetInstanceUris,
+  mutateWidgetInstanceStore,
 } from '@/utils/widgetInstances';
 import { designSizeForHomeWidget, isHomeWidgetName } from '@/utils/widgetShape';
 import { requestPinWidget } from '@/utils/widgetPin';
@@ -81,7 +79,6 @@ interface UseWidgetStudioResult {
   isLoading: boolean;
   settings: WidgetStudioSettings;
   setFamily: (family: WidgetFamily) => Promise<void>;
-  updateSettings: (partial: Partial<WidgetStudioSettings>) => Promise<void>;
   saveWidget: (draft: WidgetDraft, savedId?: string | null) => Promise<string>;
   deleteSavedWidget: (id: string) => Promise<void>;
   pinWidget: (draft: WidgetDraft) => Promise<void>;
@@ -94,16 +91,28 @@ function useWidgetStudioController(): UseWidgetStudioResult {
   );
   const settingsRef = useRef(settings);
   const localRevisionRef = useRef(0);
+  const studioUnreadableRef = useRef(false);
 
   const persist = useCallback(async (patch: (current: WidgetStudioSettings) => WidgetStudioSettings) => {
+    if (studioUnreadableRef.current) {
+      throw new Error('widget-studio-store-corrupt');
+    }
     localRevisionRef.current += 1;
-    const next = patch(settingsRef.current);
-    settingsRef.current = next;
-    studioCache = next;
-    setSettings(next);
-    await enqueueStudioWrite(() =>
-      setConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA, serializeWidgetStudioSettings(next)),
-    );
+    await enqueueStudioWrite(async () => {
+      const previous = settingsRef.current;
+      const next = patch(previous);
+      settingsRef.current = next;
+      studioCache = next;
+      setSettings(next);
+      try {
+        await setConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA, serializeWidgetStudioSettings(next));
+      } catch (error) {
+        settingsRef.current = previous;
+        studioCache = previous;
+        setSettings(previous);
+        throw error;
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -113,11 +122,15 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         const raw = await getConfig(CONFIG_KEYS.WIDGET_STUDIO_DATA);
         if (!cancelled && localRevisionRef.current === 0) {
           const parsed = parseWidgetStudioSettings(raw);
+          studioUnreadableRef.current = false;
           settingsRef.current = parsed;
           studioCache = parsed;
           setSettings(parsed);
         }
       } catch (error) {
+        if (error instanceof Error && error.message === 'widget-studio-store-corrupt') {
+          studioUnreadableRef.current = true;
+        }
         logger.error('Не удалось прочитать настройки виджетов', error);
       } finally {
         if (!cancelled) {
@@ -129,13 +142,6 @@ function useWidgetStudioController(): UseWidgetStudioResult {
       cancelled = true;
     };
   }, []);
-
-  const updateSettings = useCallback(
-    async (partial: Partial<WidgetStudioSettings>) => {
-      await persist((current) => ({ ...current, ...partial }));
-    },
-    [persist],
-  );
 
   const setFamily = useCallback(
     async (family: WidgetFamily) => {
@@ -149,16 +155,19 @@ function useWidgetStudioController(): UseWidgetStudioResult {
       const id =
         savedId && settingsRef.current.savedWidgets.some((widget) => widget.id === savedId)
           ? savedId
-          : `saved-${Date.now()}`;
+          : `saved-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const canonical = parseWidgetDraft(draft);
+      const previousUri = settingsRef.current.savedWidgets.find((widget) => widget.id === id)
+        ?.backgroundImageUri;
       await persist((current) => {
-        const name = WIDGET_CATALOG_LABELS[draft.catalogId];
+        const name = WIDGET_CATALOG_LABELS[canonical.catalogId];
         const exists = current.savedWidgets.some((widget) => widget.id === id);
         if (exists) {
           return {
             ...current,
             savedWidgets: current.savedWidgets.map((widget) =>
               widget.id === id
-                ? { ...draft, id: widget.id, name: widget.name, savedAt: Date.now() }
+                ? { ...canonical, id: widget.id, name: widget.name, savedAt: Date.now() }
                 : widget,
             ),
           };
@@ -166,11 +175,14 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         return {
           ...current,
           savedWidgets: [
-            { ...draft, id, name, savedAt: Date.now() },
+            { ...canonical, id, name, savedAt: Date.now() },
             ...current.savedWidgets,
           ],
         };
       });
+      if (previousUri && previousUri !== canonical.backgroundImageUri) {
+        await dropWidgetBackgroundIfUnused(previousUri);
+      }
       return id;
     },
     [persist],
@@ -183,18 +195,12 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         ...current,
         savedWidgets: current.savedWidgets.filter((widget) => widget.id !== id),
       }));
-      const uri = removed?.backgroundImageUri;
-      if (uri) {
-        const instances = await loadWidgetInstanceStore();
-        const stillUsed = [...widgetBackgroundUris(settingsRef.current), ...widgetInstanceUris(instances)].includes(
-          uri,
-        );
-        if (!stillUsed) {
-          await removeWidgetBackground(uri);
-        }
-      }
+      await dropWidgetBackgroundIfUnused(removed?.backgroundImageUri);
       await sweepHomeWidgetCrops().catch((error) => {
         logger.error('Не удалось убрать старые кадры виджета', error);
+      });
+      await refreshHomeWidgets().catch((error) => {
+        logger.error('Не удалось перерисовать виджеты после удаления', error);
       });
     },
     [persist],
@@ -207,45 +213,64 @@ function useWidgetStudioController(): UseWidgetStudioResult {
         Alert.alert('Не получилось поставить', 'Этот виджет нельзя положить на рабочий стол.');
         return;
       }
-      const size = designSizeForHomeWidget(widgetName);
-      if (draft.backgroundImageUri) {
-        await resolveWidgetBackgroundImage({
-          uri: draft.backgroundImageUri,
-          focusX: draft.backgroundFocusX,
-          focusY: draft.backgroundFocusY,
-          widthDp: size.width,
-          heightDp: size.height,
-        });
-      }
-      const store = await loadWidgetInstanceStore();
-      await saveWidgetInstanceStore(enqueuePendingPin(store, widgetName, draft));
-
       if (Platform.OS !== 'android') {
         Alert.alert('Рабочий стол', 'Виджет на домашний экран пока ставится только на Android.');
         return;
       }
 
+      const size = designSizeForHomeWidget(widgetName);
+      const canonical = parseWidgetDraft(draft);
+      let queued = false;
       try {
+        if (canonical.backgroundImageUri) {
+          await resolveWidgetBackgroundImage({
+            uri: canonical.backgroundImageUri,
+            focusX: canonical.backgroundFocusX,
+            focusY: canonical.backgroundFocusY,
+            widthDp: size.width,
+            heightDp: size.height,
+          });
+        }
+        await mutateWidgetInstanceStore((store) => ({
+          store: enqueuePendingPin(store, widgetName, canonical),
+          result: undefined,
+        }));
+        queued = true;
+
         const result = await requestPinWidget(widgetName, size.width, size.height);
         if (result === 'pinned') {
           return;
         }
+        await mutateWidgetInstanceStore((store) => ({
+          store: dropPendingPin(store, widgetName),
+          result: undefined,
+        }));
+        queued = false;
         if (result === 'unavailable') {
           Alert.alert(
             'Нужна новая сборка',
-            'Настройки виджета сохранены. Поставить его на стол получится после сборки приложения с этой версией.',
+            'Поставить виджет на стол получится после сборки приложения с этой версией.',
           );
           return;
         }
         Alert.alert(
           'Лаунчер не дал поставить виджет',
-          'Удерживайте палец на рабочем столе, откройте «Виджеты» и выберите «Счётчик ДДД». Оформление уже сохранено.',
+          'Удерживайте палец на рабочем столе, откройте «Виджеты» и выберите «Счётчик ДДД».',
         );
       } catch (error) {
         logger.error('Не удалось поставить виджет на рабочий стол', error);
+        if (queued) {
+          await mutateWidgetInstanceStore((store) => ({
+            store: dropPendingPin(store, widgetName),
+            result: undefined,
+          })).catch(() => undefined);
+        }
+        const corrupt = error instanceof Error && error.message === 'widget-instance-store-corrupt';
         Alert.alert(
           'Не получилось поставить',
-          'Нужна новая сборка приложения. После неё эта кнопка положит виджет на рабочий стол. Оформление уже сохранено.',
+          corrupt
+            ? 'Не удалось прочитать сохранённые виджеты. Попробуйте ещё раз после перезапуска приложения.'
+            : 'Не получилось поставить виджет на рабочий стол. Попробуйте ещё раз.',
         );
       }
     },
@@ -256,7 +281,6 @@ function useWidgetStudioController(): UseWidgetStudioResult {
     isLoading,
     settings,
     setFamily,
-    updateSettings,
     saveWidget,
     deleteSavedWidget,
     pinWidget,

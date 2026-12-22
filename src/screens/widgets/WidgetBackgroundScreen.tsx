@@ -20,7 +20,7 @@ import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { SettingsSlider } from '@/components/common/SettingsSlider';
 import { BackgroundFocusEditor } from '@/components/timer/BackgroundFocusEditor';
-import { useWidgetStudio } from '@/hooks/useWidgetStudio';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { useWidgetEditorSession } from '@/screens/widgets/widgetEditorSession';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
@@ -28,17 +28,16 @@ import type { WidgetsStackParamList } from '@/types/navigation';
 import { DEFAULT_BACKGROUND_FOCUS } from '@/types/timer';
 import { logger } from '@/utils/logger';
 import { pickImageAssets } from '@/utils/pickImageAssets';
-import { persistWidgetBackground, removeWidgetBackground } from '@/utils/widgetBackground';
-import { widgetBackgroundUris, previewFrameSize } from '@/utils/widgetStudio';
-import { loadWidgetInstanceStore, widgetInstanceUris } from '@/utils/widgetInstances';
+import { dropWidgetBackgroundIfUnused, persistWidgetBackground } from '@/utils/widgetBackground';
+import { previewFrameSize } from '@/utils/widgetStudio';
 
 type Props = StackScreenProps<WidgetsStackParamList, 'WidgetBackground'>;
 
-export function WidgetBackgroundScreen({ navigation }: Props) {
+export function WidgetBackgroundScreen({ navigation, route }: Props) {
+  const { bindScrollView } = useScreenBottomFadeScroll();
   const theme = useAppTheme();
-  const studio = useWidgetStudio();
   const { session, patch } = useWidgetEditorSession();
-  const draft = session?.draft ?? null;
+  const draft = session?.key === route.params.sessionKey ? session.draft : null;
   const hasPhoto = Boolean(draft?.backgroundImageUri);
   const [isPicking, setIsPicking] = useState(false);
   const [focusEditorOpen, setFocusEditorOpen] = useState(false);
@@ -66,24 +65,14 @@ export function WidgetBackgroundScreen({ navigation }: Props) {
   };
 
   const dropUriIfUnused = async (uri: string | null) => {
-    if (!uri || widgetBackgroundUris(studio.settings).includes(uri)) {
-      return;
-    }
-    const instances = await loadWidgetInstanceStore();
-    if (widgetInstanceUris(instances).includes(uri)) {
-      return;
-    }
-    try {
-      await removeWidgetBackground(uri);
-    } catch (error) {
-      logger.error('Не удалось удалить прежний фон виджета', error);
-    }
+    await dropWidgetBackgroundIfUnused(uri);
   };
 
   const handlePickBackground = async () => {
-    if (!draft) {
+    if (!draft || isPicking) {
       return;
     }
+    setIsPicking(true);
     try {
       const assets = await pickImageAssets({
         source: 'library',
@@ -99,7 +88,6 @@ export function WidgetBackgroundScreen({ navigation }: Props) {
         return;
       }
 
-      setIsPicking(true);
       const savedUri = await persistWidgetBackground(sourceUri);
       const previous = draft.backgroundImageUri;
       patch({
@@ -146,10 +134,12 @@ export function WidgetBackgroundScreen({ navigation }: Props) {
         <ScreenHeader title="Фон виджета" onBack={() => navigation.goBack()} />
         {draft ? (
           <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
+            {...bindScrollView({
+              style: styles.scroll,
+              contentContainerStyle: styles.scrollContent,
+              showsVerticalScrollIndicator: false,
+              keyboardShouldPersistTaps: 'handled',
+            })}
           >
             <View
               style={[

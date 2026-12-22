@@ -2,9 +2,11 @@ import { getColorTheme } from '@/theme/themes';
 import { PREDEFINED_HOLIDAY_IDS } from '@/types/holidays';
 import { DEFAULT_WIDGET_STUDIO } from '@/types/widgets';
 import {
+  catalogHasFlexibleSizes,
   defaultDraft,
   homeWidgetName,
   inferWidgetPreviewSize,
+  parseWidgetDraft,
   widgetSizeChoices,
 } from '@/utils/widgetDraft';
 import {
@@ -26,6 +28,10 @@ describe('widgetStudio', () => {
     expect(settings.holiday.mode).toBe('nearest');
     expect(settings.stats.mode).toBe('days');
     expect(settings.family).toBe(DEFAULT_WIDGET_STUDIO.family);
+  });
+
+  it('битый JSON студии не превращается в пустые свои виджеты', () => {
+    expect(() => parseWidgetStudioSettings('{')).toThrow('widget-studio-store-corrupt');
   });
 
   it('не берёт ленту событий как тип таймера', () => {
@@ -96,8 +102,7 @@ describe('widgetStudio', () => {
     const settings = parseWidgetStudioSettings(JSON.stringify({ family: 'holiday' }));
     expect(settings.savedWidgets).toEqual([]);
     expect(settings.pinned).toEqual({});
-    expect(settings.flexibleDotGrid).toBe(false);
-    expect(settings.previewSize).toBe('small');
+    expect(settings.flexibleStats).toBe(false);
   });
 
   it('запоминает сохранённый виджет и поставленный на стол', () => {
@@ -108,28 +113,32 @@ describe('widgetStudio', () => {
     };
     const settings = parseWidgetStudioSettings(
       JSON.stringify({
-        flexibleDotGrid: true,
         savedWidgets: [{ ...draft, id: 'saved-1', name: 'Сетка дней', savedAt: 10 }],
         pinned: { [homeWidgetName('dotGrid', 'tall')]: draft },
       }),
     );
-    expect(settings.flexibleDotGrid).toBe(true);
     expect(settings.savedWidgets[0]?.size).toBe('tall');
     expect(settings.savedWidgets[0]?.colorChoice).toBe('linen');
     expect(settings.pinned.TimerDotGridTall?.catalogId).toBe('dotGrid');
     expect(homeWidgetName('dotGrid', 'small')).toBe('TimerDotGridSmall');
     expect(homeWidgetName('dotGrid', 'wide')).toBe('TimerDotGrid');
+    expect(parseWidgetDraft({ catalogId: 'dotGrid', size: 'small' }).size).toBe('small');
+    expect(parseWidgetDraft({ catalogId: 'dotGrid', size: 'tall' }).size).toBe('tall');
   });
 
   it('даёт размеры по флажку и полоску 4×1', () => {
     expect(widgetSizeChoices('circular', true)).toEqual(['small']);
     expect(widgetSizeChoices('linear', false)).toEqual(['strip']);
     expect(widgetSizeChoices('holiday', false)).toEqual(['small', 'strip']);
-    expect(widgetSizeChoices('dotGrid', false)).toEqual(['wide']);
-    expect(widgetSizeChoices('dotGrid', true)).toEqual(['small', 'wide', 'tall']);
+    expect(widgetSizeChoices('dotGrid', false)).toEqual(['wide', 'tall', 'small']);
+    expect(widgetSizeChoices('dotGrid', true)).toEqual(['wide', 'tall', 'small']);
     expect(widgetSizeChoices('stats', true)).toEqual(['wide', 'tall']);
+    expect(catalogHasFlexibleSizes('dotGrid')).toBe(true);
+    expect(catalogHasFlexibleSizes('holiday')).toBe(true);
+    expect(catalogHasFlexibleSizes('circular')).toBe(false);
     expect(previewFrameSize('strip')).toEqual({ width: 320, height: 73 });
     expect(defaultDraft('frame').size).toBe('small');
+    expect(defaultDraft('dotGrid').size).toBe('wide');
   });
 
   it('по dp плитки выбирает раскладку small/strip/wide/tall', () => {

@@ -1,6 +1,7 @@
 import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import {
+  DOT_GRID_CELL_SHAPES,
   normalizeProgressBarMode,
   type ProgressBarMode,
   type StatCardMode,
@@ -48,7 +49,6 @@ function pick<T extends string>(value: unknown, allowed: readonly T[], fallback:
 }
 
 const FAMILIES: WidgetFamily[] = ['timer', 'holiday', 'stats'];
-const SIZES: WidgetPreviewSize[] = ['small', 'strip', 'wide', 'tall'];
 const STAT_MODES: StatCardMode[] = ['days', 'weeks', 'months'];
 const CENTER: TimerCenterDisplay[] = ['remaining', 'elapsed'];
 const BAR_MODES: ProgressBarMode[] = ['percent', 'days', 'weeks', 'months'];
@@ -95,7 +95,7 @@ function parseTimer(raw: Partial<WidgetTimerAppearance> | undefined): WidgetTime
     progressBarMode,
     percentDecimalPlaces,
     centerDisplay: pick(raw?.centerDisplay, CENTER, base.centerDisplay),
-    cellShape: pick(raw?.cellShape, ['circle', 'heart'], base.cellShape),
+    cellShape: pick(raw?.cellShape, DOT_GRID_CELL_SHAPES, base.cellShape),
     ...parseSurface(raw, base),
   };
 }
@@ -139,24 +139,26 @@ export function parseWidgetStudioSettings(raw: string | null): WidgetStudioSetti
 
     return {
       family: pick(parsed.family, FAMILIES, DEFAULT_WIDGET_STUDIO.family),
-      previewSize: pick(parsed.previewSize, SIZES, DEFAULT_WIDGET_STUDIO.previewSize),
       timer: parseTimer(parsed.timer),
       holiday: parseHoliday(parsed.holiday),
       stats: parseStats(parsed.stats),
-      flexibleDotGrid: parsed.flexibleDotGrid === true,
       flexibleStats: parsed.flexibleStats === true,
       savedWidgets,
       pinned: parsePinnedMap(parsed.pinned),
     };
   } catch {
-    return {
-      ...DEFAULT_WIDGET_STUDIO,
-      timer: { ...DEFAULT_WIDGET_TIMER },
-      holiday: { ...DEFAULT_WIDGET_HOLIDAY },
-      stats: { ...DEFAULT_WIDGET_STATS },
-      savedWidgets: [],
-      pinned: {},
-    };
+    throw new Error('widget-studio-store-corrupt');
+  }
+}
+
+export function tryParseWidgetStudioSettings(raw: string | null): WidgetStudioSettings | null {
+  try {
+    return parseWidgetStudioSettings(raw);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'widget-studio-store-corrupt') {
+      return null;
+    }
+    throw error;
   }
 }
 

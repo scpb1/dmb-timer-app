@@ -1,5 +1,7 @@
-import type { HomeWidgetName, WidgetPreviewSize } from '@/types/widgets';
+import { HOME_WIDGET_NAMES, type HomeWidgetName, type WidgetPreviewSize } from '@/types/widgets';
 import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
+
+const HOME_WIDGET_NAME_SET = new Set<string>(HOME_WIDGET_NAMES);
 
 export function sizeForHomeWidget(name: string): WidgetPreviewSize {
   switch (name) {
@@ -40,17 +42,5 @@ export function lockedDrawSize(
 }
 
 export function isHomeWidgetName(value: string): value is HomeWidgetName {
-  return (
-    value === 'TimerCircular' ||
-    value === 'TimerFrame' ||
-    value === 'TimerLinear' ||
-    value === 'TimerDotGrid' ||
-    value === 'TimerDotGridSmall' ||
-    value === 'TimerDotGridTall' ||
-    value === 'HolidayWidget' ||
-    value === 'HolidayWidgetStrip' ||
-    value === 'StatsWidget' ||
-    value === 'StatsWidgetTall' ||
-    value === 'StatsSoloWidget'
-  );
+  return HOME_WIDGET_NAME_SET.has(value);
 }

@@ -8,6 +8,7 @@ import {
   WIDGET_PADDING,
   scaleWidgetPx,
   widgetContentScale,
+  widgetStripContentScale,
 } from '@/utils/widgetLayout';
 import type { NativeWidgetColors } from '@/utils/widgetStudio';
 import { WidgetFace } from '@/widgets/WidgetFace';
@@ -30,18 +31,21 @@ export interface NativeHolidayWidgetProps {
   overlayMuted: NativeWidgetColors['overlayMuted'];
   backgroundImageUri?: string | null;
   backgroundDim?: number;
+  themeId?: string | null;
+  cardBorder?: NativeWidgetColors['overlayBorder'];
 }
 
 export function HolidayWidget(props: NativeHolidayWidgetProps) {
-  const background = props.backgroundImageUri ? 'rgba(0, 0, 0, 0)' : props.background;
   return (
     <WidgetFace
       imageUri={props.backgroundImageUri}
       dim={props.backgroundDim}
       width={props.width}
       height={props.height}
+      borderColor={props.cardBorder ?? props.overlayBorder}
+      themeId={props.themeId}
     >
-      <HolidayWidgetBody {...props} background={background} />
+      <HolidayWidgetBody {...props} />
     </WidgetFace>
   );
 }
@@ -54,7 +58,6 @@ function HolidayWidgetBody({
   daysUntil,
   dateLabel,
   graphicSvg,
-  background,
   text,
   muted,
   backgroundImageUri,
@@ -63,7 +66,9 @@ function HolidayWidgetBody({
   const ink = nativeWidgetTextStyle({ text, muted }, onPhoto, 'text');
   const dim = nativeWidgetTextStyle({ text, muted }, onPhoto, 'muted');
   const compact = layoutSize === 'small';
-  const scale = widgetContentScale(width, height, compact ? WIDGET_SIZE_DP.small : WIDGET_SIZE_DP.strip);
+  const scale = compact
+    ? widgetContentScale(width, height, WIDGET_SIZE_DP.small)
+    : widgetStripContentScale(width, height);
 
   if (compact) {
     return (
@@ -71,7 +76,6 @@ function HolidayWidgetBody({
         style={{
           height: 'match_parent',
           width: 'match_parent',
-          backgroundColor: background,
           flexDirection: 'column',
           justifyContent: 'center',
           alignItems: 'center',
@@ -137,7 +141,6 @@ function HolidayWidgetBody({
       style={{
         height: 'match_parent',
         width: 'match_parent',
-        backgroundColor: background,
         flexDirection: 'row',
         alignItems: 'center',
         padding: scaleWidgetPx(WIDGET_PADDING.holiday, scale),

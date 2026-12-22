@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { EventGlyphBadge } from '@/components/events/EventGlyphBadge';
@@ -11,6 +12,7 @@ import {
   timerUpcomingDisplayName,
   type TimerUpcomingItem,
 } from '@/utils/timerUpcoming';
+import { widgetInk } from '@/utils/widgetInk';
 import { useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
@@ -29,11 +31,13 @@ export function WidgetHolidayDisplay({
 }: WidgetHolidayDisplayProps) {
   const theme = useAppTheme();
   const onPhoto = photoBackground;
-  const ink = onPhoto ? '#F2F0EC' : theme.text.primary;
-  const muted = onPhoto ? 'rgba(242, 240, 236, 0.88)' : theme.text.secondary;
+  const { text: ink, muted } = widgetInk(
+    { text: theme.text.primary, muted: theme.text.secondary },
+    onPhoto,
+  );
   const dateText =
     item.kind === 'event' ? formatEventDate(item.event.date) : formatHolidayDate(item.holiday);
-  const countdown = formatTimerUpcomingCountdown(item, new Date());
+  const countdown = useMemo(() => formatTimerUpcomingCountdown(item), [item]);
   const name = timerUpcomingDisplayName(item);
 
   if (size === 'small') {

@@ -26,6 +26,25 @@ export interface WidgetInstanceStore {
 
 export const EMPTY_WIDGET_INSTANCE_STORE: WidgetInstanceStore = { instances: {}, pending: [] };
 
+/** Отмена лаунчера не снимает pending — запись старше этого срока не ставится на плитку. */
+export const PENDING_PIN_TTL_MS = 5 * 60 * 1000;
+
+function canonicalDraft(widgetName: HomeWidgetName, draft: WidgetDraft): WidgetDraft {
+  const catalogId = catalogIdForHomeWidget(widgetName) ?? 'circular';
+  return parseWidgetDraft(draft, defaultDraft(catalogId));
+}
+
+export function pruneExpiredPending(
+  store: WidgetInstanceStore,
+  now = Date.now(),
+): WidgetInstanceStore {
+  const pending = store.pending.filter((item) => now - item.at < PENDING_PIN_TTL_MS);
+  if (pending.length === store.pending.length) {
+    return store;
+  }
+  return { ...store, pending };
+}
+
 export function parseWidgetInstanceStore(raw: string | null): WidgetInstanceStore {
   if (!raw) {
     return { instances: {}, pending: [] };
@@ -112,25 +131,49 @@ export function enqueuePendingPin(
   store: WidgetInstanceStore,
   widgetName: HomeWidgetName,
   draft: WidgetDraft,
+  now = Date.now(),
 ): WidgetInstanceStore {
+  const pruned = pruneExpiredPending(store, now);
+  const pending = pruned.pending.filter((item) => item.widgetName !== widgetName);
   return {
-    ...store,
-    pending: [...store.pending, { widgetName, draft: { ...draft }, at: Date.now() }],
+    ...pruned,
+    pending: [...pending, { widgetName, draft: canonicalDraft(widgetName, draft), at: now }],
   };
+}
+
+export function dropPendingPin(
+  store: WidgetInstanceStore,
+  widgetName: HomeWidgetName,
+  now = Date.now(),
+): WidgetInstanceStore {
+  const pruned = pruneExpiredPending(store, now);
+  const pending = pruned.pending.filter((item) => item.widgetName !== widgetName);
+  if (pending.length === pruned.pending.length) {
+    return pruned;
+  }
+  return { ...pruned, pending };
 }
 
 export function consumePendingPin(
   store: WidgetInstanceStore,
   widgetName: string,
+  now = Date.now(),
 ): { store: WidgetInstanceStore; draft: WidgetDraft | null } {
-  const index = store.pending.findIndex((item) => item.widgetName === widgetName);
-  if (index < 0) {
-    return { store, draft: null };
+  const pruned = pruneExpiredPending(store, now);
+  let index = -1;
+  for (let cursor = pruned.pending.length - 1; cursor >= 0; cursor -= 1) {
+    if (pruned.pending[cursor]?.widgetName === widgetName) {
+      index = cursor;
+      break;
+    }
   }
-  const pending = store.pending.slice();
+  if (index < 0) {
+    return { store: pruned, draft: null };
+  }
+  const pending = pruned.pending.slice();
   const [taken] = pending.splice(index, 1);
   return {
-    store: { ...store, pending },
+    store: { ...pruned, pending },
     draft: taken?.draft ?? null,
   };
 }
@@ -140,6 +183,7 @@ export function freezeWidgetInstance(
   widgetId: number,
   widgetName: HomeWidgetName,
   draft: WidgetDraft,
+  now = Date.now(),
 ): WidgetInstanceStore {
   if (store.instances[String(widgetId)]) {
     return store;
@@ -151,8 +195,8 @@ export function freezeWidgetInstance(
       [String(widgetId)]: {
         widgetId,
         widgetName,
-        draft: { ...draft, size: sizeForHomeWidget(widgetName) },
-        frozenAt: Date.now(),
+        draft: { ...canonicalDraft(widgetName, draft), size: sizeForHomeWidget(widgetName) },
+        frozenAt: now,
       },
     },
   };
@@ -162,4 +206,37 @@ export function removeWidgetInstance(store: WidgetInstanceStore, widgetId: numbe
   const instances = { ...store.instances };
   delete instances[String(widgetId)];
   return { ...store, instances };
+}
+
+/** Consume pending (если ADDED) и freeze. Без записи: если save сорвался, исходный store на диске не меняется. */
+export function bindWidgetInstance(
+  store: WidgetInstanceStore,
+  options: {
+    widgetId: number;
+    widgetName: string;
+    consumePending: boolean;
+    fallback: WidgetDraft;
+    now?: number;
+  },
+): { store: WidgetInstanceStore; draft: WidgetDraft } {
+  const existing = instanceDraftForWidget(store, options.widgetId);
+  if (existing) {
+    return { store, draft: existing };
+  }
+
+  let next = store;
+  let draft: WidgetDraft | null = null;
+  if (options.consumePending) {
+    const consumed = consumePendingPin(next, options.widgetName, options.now);
+    next = consumed.store;
+    draft = consumed.draft;
+  }
+  if (!draft) {
+    draft = options.fallback;
+  }
+  if (!isHomeWidgetName(options.widgetName)) {
+    return { store: next, draft };
+  }
+  next = freezeWidgetInstance(next, options.widgetId, options.widgetName, draft, options.now);
+  return { store: next, draft: instanceDraftForWidget(next, options.widgetId) ?? draft };
 }

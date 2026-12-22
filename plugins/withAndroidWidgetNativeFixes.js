@@ -4,6 +4,7 @@ const path = require('path');
 
 const SIZE_MARKER = 'dmbWidgetSizeFallback';
 const IMAGE_MARKER = 'dmbWidgetImageSafe';
+const TEXT_MARKER = 'dmbWidgetTextTight';
 const PROVIDER_MARKER = 'dmbWidgetSafeReceive';
 
 const PROVIDER_CELLS = {
@@ -94,6 +95,9 @@ public class ImageWidget extends BaseWidget<ImageView> {
         // ${IMAGE_MARKER}
         int width = Math.max(1, dpToPx(props.getDouble("imageWidth")));
         int height = Math.max(1, dpToPx(props.getDouble("imageHeight")));
+        if (!props.hasKey("image") || props.getMap("image") == null) {
+            return;
+        }
         Bitmap bitmapFromURL = getBitmapFromURL(props.getMap("image").getString("uri"), width, height);
         if (bitmapFromURL == null) {
             return;
@@ -151,6 +155,26 @@ public class ImageWidget extends BaseWidget<ImageView> {
     }
 }
 `;
+}
+
+function patchTextWidget(source) {
+  if (source.includes(TEXT_MARKER)) {
+    return source;
+  }
+  const needle = `        view.setText(getString("text", ""));
+        view.setTextSize(getFontSizeUnit(), getFontSize());
+        view.setTextColor(Color.parseColor(getString("color", "#000000")));`;
+  if (!source.includes(needle)) {
+    return source;
+  }
+  return source.replace(
+    needle,
+    `        view.setText(getString("text", ""));
+        view.setTextSize(getFontSizeUnit(), getFontSize());
+        view.setTextColor(Color.parseColor(getString("color", "#000000")));
+        // ${TEXT_MARKER}
+        view.setIncludeFontPadding(false);`,
+  );
 }
 
 function patchProviderReceive(source) {
@@ -305,6 +329,17 @@ function applyAndroidWidgetNativeFixes(projectRoot) {
     const imageSource = fs.readFileSync(imagePath, 'utf8');
     if (!imageSource.includes(IMAGE_MARKER)) {
       fs.writeFileSync(imagePath, patchImageWidget(imageSource));
+    }
+  }
+  const textPath = path.join(widgetRoot, 'builder/widget/TextWidget.java');
+  if (fs.existsSync(textPath)) {
+    const textSource = fs.readFileSync(textPath, 'utf8');
+    const patchedText = patchTextWidget(textSource);
+    if (patchedText === textSource && !textSource.includes(TEXT_MARKER)) {
+      throw new Error(`Не удалось пропатчить ${textPath}: исходный текст не найден`);
+    }
+    if (patchedText !== textSource) {
+      fs.writeFileSync(textPath, patchedText);
     }
   }
   const providerPath = path.join(widgetRoot, 'RNWidgetProvider.java');

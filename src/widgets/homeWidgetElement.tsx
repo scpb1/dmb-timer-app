@@ -14,15 +14,6 @@ export interface HomeWidgetModels {
   statsSolo: NativeStatsWidgetProps;
 }
 
-const TIMER_NAMES = new Set([
-  'TimerCircular',
-  'TimerFrame',
-  'TimerLinear',
-  'TimerDotGrid',
-  'TimerDotGridSmall',
-  'TimerDotGridTall',
-]);
-
 function emptyTimer(models: HomeWidgetModels): NativeTimerWidgetProps {
   return {
     kind: 'circular',
@@ -52,7 +43,7 @@ export function homeWidgetElement(name: string, models: HomeWidgetModels): React
   if (name === 'StatsSoloWidget') {
     return <StatsWidget {...models.statsSolo} />;
   }
-  if (TIMER_NAMES.has(name) && models.timers[name]) {
+  if (models.timers[name]) {
     return <TimerWidget {...models.timers[name]} />;
   }
   return <TimerWidget {...emptyTimer(models)} />;

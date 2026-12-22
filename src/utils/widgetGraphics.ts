@@ -24,15 +24,6 @@ function linearSegmentGap(segmentCount: number, trackWidth: number): number {
   return Math.min(LINEAR_SEGMENT_GAP, available / (segmentCount - 1));
 }
 
-function capSegments(segmentCount: number, filledCount: number, max: number) {
-  const count = Math.min(max, Math.max(1, segmentCount));
-  const filled = Math.min(
-    count,
-    Math.round((filledCount / Math.max(1, segmentCount)) * count),
-  );
-  return { count, filled };
-}
-
 function describeSegmentPath(
   cx: number,
   cy: number,
@@ -78,21 +69,20 @@ export function buildCircularRingSvg(
   segmentCount: number,
   filledCount: number,
   colors: NativeWidgetColors,
-  themeId?: string | null,
   onPhoto = false,
   renderSize = 200,
 ): string {
-  // Дни и проценты дают 100 долей — как на превью и на главном таймере.
-  const { count, filled } = capSegments(segmentCount, filledCount, 100);
-  const size = 200;
+  const count = Math.max(1, segmentCount);
+  const filled = Math.min(count, Math.max(0, filledCount));
+  const size = 280;
   const center = size / 2;
-  const outerRadius = center - 6;
-  const innerRadius = outerRadius - 22;
+  const outerRadius = center - 8;
+  const innerRadius = outerRadius - 32;
   const angleStep = 360 / count;
   const gapAngle = Math.min(1.4, angleStep * 0.22);
   const segmentSpan = angleStep - gapAngle;
-  const empty = emptyTrackColor(colors, themeId, onPhoto);
-  const filledColor = progressFillColor(colors.accent, onPhoto);
+  const empty = onPhoto ? 'rgba(242, 240, 236, 0.30)' : 'rgba(167, 154, 138, 0.35)';
+  const filledColor = onPhoto ? '#F2F0EC' : colors.accent;
   const pixelSize = Math.max(48, Math.round(renderSize));
 
   const paths = Array.from({ length: count }, (_, index) => {
@@ -114,23 +104,49 @@ export function buildLinearBarSvg(
   themeId?: string | null,
   barWidth = 320,
   onPhoto = false,
+  barHeight = 28,
 ): string {
   // Проценты и дни дают 100 долей — как линейный таймер в приложении.
   const count = Math.max(1, segmentCount);
   const filled = Math.min(count, Math.max(0, filledCount));
-  const width = Math.max(120, Math.round(barWidth));
-  const height = 24;
+  const width = Math.max(1, Math.round(barWidth));
+  const height = Math.max(1, Math.round(barHeight));
   const gap = linearSegmentGap(count, width);
   const segmentWidth = (width - gap * (count - 1)) / count;
   const empty = emptyTrackColor(colors, themeId, onPhoto);
+  const filledColor = progressFillColor(colors.accent, onPhoto);
 
   const rects = Array.from({ length: count }, (_, index) => {
     const x = index * (segmentWidth + gap);
-    const fill = index < filled ? colors.accent : empty;
+    const fill = index < filled ? filledColor : empty;
     return `<rect x="${x.toFixed(2)}" y="0" width="${segmentWidth.toFixed(2)}" height="${height}" fill="${fill}"/>`;
   }).join('');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${rects}</svg>`;
+}
+
+const STAR_POINTS: readonly (readonly [number, number])[] = [
+  [12, 2],
+  [14.361, 9.265],
+  [22, 9.265],
+  [15.82, 13.756],
+  [18.18, 21.021],
+  [12, 16.531],
+  [5.82, 21.021],
+  [8.18, 13.756],
+  [2, 9.265],
+  [9.639, 9.265],
+];
+
+function starPath(cx: number, cy: number, size: number): string {
+  const scale = size / 24;
+  const x = cx - size / 2;
+  const y = cy - size / 2;
+  const commands = STAR_POINTS.map(([px, py], index) => {
+    const command = index === 0 ? 'M' : 'L';
+    return `${command} ${(x + px * scale).toFixed(2)} ${(y + py * scale).toFixed(2)}`;
+  });
+  return `${commands.join(' ')} Z`;
 }
 
 function heartPath(cx: number, cy: number, size: number): string {
@@ -157,6 +173,7 @@ export function buildDotGridSvg(
   mode: ProgressBarMode = 'days',
   totalUnits?: number,
   viewport?: { width: number; height: number },
+  onPhoto = false,
 ): string {
   const total = totalUnits ?? segmentCount;
   const count = Math.max(1, total);
@@ -171,14 +188,17 @@ export function buildDotGridSvg(
     mode,
     viewport?.width ?? '',
     viewport?.height ?? '',
+    onPhoto ? 'photo' : 'theme',
   ].join('|');
   const cached = DOT_GRID_SVG_CACHE.get(cacheKey);
   if (cached) {
     return cached;
   }
-  const emptyStroke = withAlpha(colors.muted, 0.45);
-  const frame = viewport ?? { width: layoutSize === 'tall' ? 110 : 250, height: layoutSize === 'tall' ? 250 : 110 };
-  const design = WIDGET_SIZE_DP[layoutSize] ?? WIDGET_SIZE_DP.wide;
+  const emptyStroke = onPhoto ? 'rgba(242, 240, 236, 0.45)' : withAlpha(colors.muted, 0.45);
+  const filledColor = onPhoto ? '#F2F0EC' : colors.accent;
+  const finalStroke = onPhoto ? '#F2F0EC' : colors.accent;
+  const frame = viewport ?? WIDGET_SIZE_DP[layoutSize];
+  const design = WIDGET_SIZE_DP[layoutSize];
   const pad = scaleWidgetPx(WIDGET_PADDING.dotGrid, widgetContentScale(frame.width, frame.height, design));
   const innerWidth = Math.max(1, frame.width - pad * 2);
   const innerHeight = Math.max(1, frame.height - pad * 2);
@@ -202,18 +222,21 @@ export function buildDotGridSvg(
     const isFilled = index < filled;
     const isFinal = index === count - 1;
 
-    if (cellShape === 'heart') {
+    if (cellShape === 'heart' || cellShape === 'star') {
+      const markSize = cellShape === 'heart' ? Math.max(cell, cell * 1.08) : cell;
+      const path =
+        cellShape === 'heart' ? heartPath(cx, cy, markSize) : starPath(cx, cy, markSize);
       if (isFilled) {
-        return `<path d="${heartPath(cx, cy, cell)}" fill="${colors.accent}"/>`;
+        return `<path d="${path}" fill="${filledColor}"/>`;
       }
-      const stroke = isFinal ? colors.accent : emptyStroke;
-      return `<path d="${heartPath(cx, cy, cell)}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
+      const stroke = isFinal ? finalStroke : emptyStroke;
+      return `<path d="${path}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
     }
 
     if (isFilled) {
-      return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="${colors.accent}"/>`;
+      return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="${filledColor}"/>`;
     }
-    const stroke = isFinal ? colors.accent : emptyStroke;
+    const stroke = isFinal ? finalStroke : emptyStroke;
     return `<circle cx="${cx}" cy="${cy}" r="${cell / 2 - 0.5}" fill="none" stroke="${stroke}" stroke-width="1"/>`;
   }).join('');
 

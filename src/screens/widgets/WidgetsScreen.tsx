@@ -19,11 +19,13 @@ import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { WidgetExample } from '@/components/widgets/WidgetExample';
 import { WidgetLauncherGrid } from '@/components/widgets/WidgetLauncherGrid';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
-import { prefetchTimerUpcoming } from '@/hooks/useTimerUpcoming';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
+import { prefetchTimerUpcoming, useTimerUpcoming } from '@/hooks/useTimerUpcoming';
 import { useWidgetStudio } from '@/hooks/useWidgetStudio';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
+import { DEFAULT_TIMER_SETTINGS } from '@/types/timer';
 import type { WidgetsStackParamList } from '@/types/navigation';
 import {
   WIDGET_CATALOG_LABELS,
@@ -31,7 +33,9 @@ import {
   type WidgetCatalogId,
   type WidgetFamily,
 } from '@/types/widgets';
-import { defaultDraft } from '@/utils/widgetDraft';
+import { catalogHasFlexibleSizes, defaultDraft } from '@/utils/widgetDraft';
+import { resolveFrameWidgetUpcoming, resolveWidgetUpcomingItem } from '@/utils/widgetStudio';
+import type { TimerUpcomingItem } from '@/utils/timerUpcoming';
 
 const FAMILY_OPTIONS = (Object.keys(WIDGET_FAMILY_LABELS) as WidgetFamily[]).map((value) => ({
   value,
@@ -47,21 +51,23 @@ const CATALOG: Record<WidgetFamily, WidgetCatalogId[]> = {
 type Props = StackScreenProps<WidgetsStackParamList, 'WidgetsHome'>;
 
 export function WidgetsScreen({ navigation }: Props) {
+  const { bindScrollView } = useScreenBottomFadeScroll();
   const theme = useAppTheme();
   const studio = useWidgetStudio();
+  const { events, holidays, reload: reloadUpcoming } = useTimerUpcoming(DEFAULT_TIMER_SETTINGS);
   const gridWidth = useWindowDimensions().width - layout.screenPadding * 2;
 
   useFocusEffect(
     useCallback(() => {
       prefetchTimerUpcoming();
-    }, []),
+      void reloadUpcoming();
+    }, [reloadUpcoming]),
   );
   const items = CATALOG[studio.settings.family];
 
   const openCatalog = (catalogId: WidgetCatalogId) => {
     const flexible =
-      catalogId === 'holiday' ||
-      (catalogId === 'dotGrid' && studio.settings.flexibleDotGrid) ||
+      catalogHasFlexibleSizes(catalogId) ||
       (catalogId === 'stats' && studio.settings.flexibleStats);
     navigation.navigate('WidgetEditor', {
       catalogId,
@@ -81,8 +87,7 @@ export function WidgetsScreen({ navigation }: Props) {
           draft={draft}
           gridWidth={gridWidth}
           flexibleLabel={
-            catalogId === 'holiday' ||
-            (catalogId === 'dotGrid' && studio.settings.flexibleDotGrid) ||
+            catalogHasFlexibleSizes(catalogId) ||
             (catalogId === 'stats' && studio.settings.flexibleStats)
           }
           onPress={() => openCatalog(catalogId)}
@@ -100,6 +105,16 @@ export function WidgetsScreen({ navigation }: Props) {
           title={widget.name}
           draft={widget}
           gridWidth={gridWidth}
+          upcomingItem={
+            widget.catalogId === 'holiday'
+              ? resolveWidgetUpcomingItem(widget, events, holidays)
+              : null
+          }
+          frameUpcoming={
+            widget.catalogId === 'frame'
+              ? resolveFrameWidgetUpcoming(widget, events, holidays)
+              : null
+          }
           flexibleLabel={false}
           onPress={() =>
             navigation.navigate('WidgetEditor', {
@@ -141,9 +156,11 @@ export function WidgetsScreen({ navigation }: Props) {
             </View>
           ) : (
             <ScrollView
-              style={styles.scroll}
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
+              {...bindScrollView({
+                style: styles.scroll,
+                contentContainerStyle: styles.scrollContent,
+                showsVerticalScrollIndicator: false,
+              })}
             >
               <WidgetLauncherGrid gridWidth={gridWidth} items={catalogGridItems} />
 
@@ -168,6 +185,8 @@ function CatalogCard({
   draft,
   gridWidth,
   flexibleLabel,
+  upcomingItem,
+  frameUpcoming,
   onPress,
   onDelete,
 }: {
@@ -175,6 +194,8 @@ function CatalogCard({
   draft: ReturnType<typeof defaultDraft>;
   gridWidth: number;
   flexibleLabel: boolean;
+  upcomingItem?: TimerUpcomingItem | null;
+  frameUpcoming?: TimerUpcomingItem | null;
   onPress: () => void;
   onDelete?: () => void;
 }) {
@@ -183,7 +204,13 @@ function CatalogCard({
   return (
     <View style={styles.card}>
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
-        <WidgetExample draft={draft} maxWidth={gridWidth} catalogPreview />
+        <WidgetExample
+          draft={draft}
+          maxWidth={gridWidth}
+          catalogPreview
+          upcomingItem={upcomingItem}
+          frameUpcoming={frameUpcoming}
+        />
         <Text style={[styles.cardTitle, { color: theme.text.primary }]} numberOfLines={2}>
           {title}
         </Text>

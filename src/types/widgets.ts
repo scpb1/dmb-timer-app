@@ -41,6 +41,20 @@ export type HomeWidgetName =
   | 'StatsWidgetTall'
   | 'StatsSoloWidget';
 
+export const HOME_WIDGET_NAMES: readonly HomeWidgetName[] = [
+  'TimerCircular',
+  'TimerFrame',
+  'TimerLinear',
+  'TimerDotGrid',
+  'TimerDotGridSmall',
+  'TimerDotGridTall',
+  'HolidayWidget',
+  'HolidayWidgetStrip',
+  'StatsWidget',
+  'StatsWidgetTall',
+  'StatsSoloWidget',
+];
+
 /** «Выбрать цвет» — тема приложения. Иначе палитра одной из тем. */
 export type WidgetColorChoice = 'app' | ColorThemeId;
 
@@ -100,11 +114,9 @@ export interface SavedWidget extends WidgetDraft {
 
 export interface WidgetStudioSettings {
   family: WidgetFamily;
-  previewSize: WidgetPreviewSize;
   timer: WidgetTimerAppearance;
   holiday: WidgetHolidayAppearance;
   stats: WidgetStatsAppearance;
-  flexibleDotGrid: boolean;
   flexibleStats: boolean;
   savedWidgets: SavedWidget[];
   /** Последняя постановка на стол для каждого провайдера. */
@@ -177,11 +189,9 @@ export const DEFAULT_WIDGET_STATS: WidgetStatsAppearance = {
 
 export const DEFAULT_WIDGET_STUDIO: WidgetStudioSettings = {
   family: 'timer',
-  previewSize: 'small',
   timer: DEFAULT_WIDGET_TIMER,
   holiday: DEFAULT_WIDGET_HOLIDAY,
   stats: DEFAULT_WIDGET_STATS,
-  flexibleDotGrid: false,
   flexibleStats: false,
   savedWidgets: [],
   pinned: {},

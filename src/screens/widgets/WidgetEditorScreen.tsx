@@ -1,34 +1,54 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import type { StackScreenProps } from '@react-navigation/stack';
 
+import {
+  ColorThemeFollowAppSwatch,
+  ColorThemeSwatchSections,
+} from '@/components/common/ColorThemePicker';
 import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { SettingsDropdown } from '@/components/common/SettingsDropdown';
 import { SettingsSegmented } from '@/components/common/SettingsSegmented';
 import { WidgetExample } from '@/components/widgets/WidgetExample';
 import { WidgetPreviewPlaceholder } from '@/components/widgets/WidgetPreview';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { readPublishedTimerView, useServiceTimer } from '@/hooks/useServiceTimer';
 import { useTimerUpcoming } from '@/hooks/useTimerUpcoming';
 import { useWidgetStudio } from '@/hooks/useWidgetStudio';
-import { COLOR_THEMES, layout, ThemeProvider, useAppTheme } from '@/theme';
+import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import type { WidgetsStackParamList } from '@/types/navigation';
-import type { ProgressBarMode, StatCardMode, TimerCenterDisplay } from '@/types/timer';
+import {
+  DOT_GRID_CELL_SHAPE_OPTIONS,
+  type DotGridCellShape,
+  type ProgressBarMode,
+  type StatCardMode,
+  type TimerCenterDisplay,
+} from '@/types/timer';
 import {
   WIDGET_CATALOG_LABELS,
   WIDGET_HOLIDAY_MODE_LABELS,
   WIDGET_PREVIEW_SIZE_LABELS,
-  type WidgetColorChoice,
   type WidgetDraft,
   type WidgetHolidayMode,
   type WidgetPreviewSize,
 } from '@/types/widgets';
 import {
+  catalogHasFlexibleSizes,
   defaultDraft,
   defaultWidgetSize,
-  isThemeColorChoice,
   widgetShowsCenterDisplay,
   widgetSizeChoices,
   widgetUnitOptions,
@@ -40,6 +60,7 @@ import {
 } from '@/utils/widgetStudio';
 import type { TimerUpcomingRef } from '@/utils/timerUpcoming';
 import { useWidgetEditorSession } from '@/screens/widgets/widgetEditorSession';
+import { dropWidgetBackgroundIfUnused } from '@/utils/widgetBackground';
 
 type Props = StackScreenProps<WidgetsStackParamList, 'WidgetEditor'>;
 
@@ -58,18 +79,8 @@ function frameEventChoice(draft: WidgetDraft): FrameEventChoice {
   return draft.holidayMode === 'pinned' ? 'pinned' : 'nearest';
 }
 
-function EditorPreviewSlot({ draft, children }: { draft: WidgetDraft; children: ReactNode }) {
-  if (!isThemeColorChoice(draft.colorChoice)) {
-    return children;
-  }
-  return (
-    <ThemeProvider initialThemeId={draft.colorChoice} statusBar={false}>
-      {children}
-    </ThemeProvider>
-  );
-}
-
 export function WidgetEditorScreen({ navigation, route }: Props) {
+  const { bindScrollView } = useScreenBottomFadeScroll();
   const theme = useAppTheme();
   const studio = useWidgetStudio();
   const { session, ensure, patch, bindSaved } = useWidgetEditorSession();
@@ -82,7 +93,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
   const flexible =
     saved?.flexibleSizes ??
     route.params.flexible ??
-    route.params.catalogId === 'holiday';
+    catalogHasFlexibleSizes(route.params.catalogId);
   const sessionKey = route.params.savedId
     ? `${route.params.catalogId}:${route.params.savedId}`
     : `${route.params.catalogId}:new:${flexible ? 'flex' : 'fixed'}`;
@@ -135,17 +146,52 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
       : null;
   const maxWidth = useWindowDimensions().width - layout.screenPadding * 2;
   const title = WIDGET_CATALOG_LABELS[route.params.catalogId];
+  const [colorMenuOpen, setColorMenuOpen] = useState(false);
+  const themeSwatchId =
+    draft?.colorChoice && draft.colorChoice !== 'app' ? draft.colorChoice : '';
+  const [pinning, setPinning] = useState(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
-  const colorOptions = useMemo(
-    () => [
-      { value: 'app' as WidgetColorChoice, label: 'Выбрать цвет' },
-      ...COLOR_THEMES.map((item) => ({
-        value: item.id as WidgetColorChoice,
-        label: item.name,
-        swatch: item.colors.text.accent,
-      })),
-    ],
-    [],
+  useEffect(() => {
+    return () => {
+      const current = sessionRef.current;
+      if (current?.key === sessionKey) {
+        void dropWidgetBackgroundIfUnused(current.draft.backgroundImageUri);
+      }
+    };
+  }, [sessionKey]);
+  const handleSave = () => {
+    if (!draft) {
+      return;
+    }
+    void studio
+      .saveWidget(draft, session?.savedId)
+      .then((id) => {
+        bindSaved(id);
+        Alert.alert('Сохранено', 'Виджет лежит в разделе «Свои виджеты».');
+      })
+      .catch(() => {
+        Alert.alert('Ошибка', 'Не получилось сохранить виджет');
+      });
+  };
+  const header = (
+    <ScreenHeader
+      title={title}
+      onBack={() => navigation.goBack()}
+      right={
+        draft ? (
+          <Pressable
+            onPress={handleSave}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Сохранить"
+          >
+            <Feather name="check" size={24} color={theme.text.primary} />
+          </Pressable>
+        ) : null
+      }
+    />
   );
 
   const previewSize = draft?.size ?? defaultWidgetSize(route.params.catalogId);
@@ -156,7 +202,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
         <ScreenBackground />
         <SafeAreaView style={styles.safe} edges={['top']}>
           <View style={styles.container}>
-            <ScreenHeader title={title} onBack={() => navigation.goBack()} />
+            {header}
             <View style={styles.placeholder}>
               <WidgetPreviewPlaceholder size={previewSize} maxWidth={maxWidth} />
             </View>
@@ -175,12 +221,14 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
       <ScreenBackground />
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.container}>
-          <ScreenHeader title={title} onBack={() => navigation.goBack()} />
+          {header}
           <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
+            {...bindScrollView({
+              style: styles.scroll,
+              contentContainerStyle: styles.scrollContent,
+              showsVerticalScrollIndicator: false,
+              keyboardShouldPersistTaps: 'handled',
+            })}
           >
             {previewReady ? (
               <WidgetExample
@@ -195,9 +243,7 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
                 percentDecimalPlaces={timer.settings.percentDecimalPlaces}
               />
             ) : (
-              <EditorPreviewSlot draft={draft}>
-                <WidgetPreviewPlaceholder size={draft.size} maxWidth={maxWidth} />
-              </EditorPreviewSlot>
+              <WidgetPreviewPlaceholder size={draft.size} maxWidth={maxWidth} />
             )}
 
             {sizeChoices.length > 1 ? (
@@ -226,6 +272,16 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
                   patch({ progressBarMode: next as ProgressBarMode });
                 }}
                 equalWidth
+              />
+            ) : null}
+
+            {draft.catalogId === 'dotGrid' ? (
+              <SettingsSegmented
+                label="Форма элементов сетки"
+                value={draft.cellShape}
+                options={DOT_GRID_CELL_SHAPE_OPTIONS}
+                onChange={(cellShape: DotGridCellShape) => patch({ cellShape })}
+                wrap
               />
             ) : null}
 
@@ -304,26 +360,86 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
               />
             ) : null}
 
-            <SettingsDropdown
-              label=""
-              value={draft.colorChoice}
-              options={colorOptions}
-              onChange={(colorChoice) => patch({ colorChoice })}
-            />
+            <View>
+              <View style={styles.linkRow}>
+                <Pressable
+                  style={[
+                    styles.themeLink,
+                    {
+                      backgroundColor: theme.overlay.fill,
+                      borderColor: colorMenuOpen ? theme.text.accent : theme.overlay.border,
+                    },
+                  ]}
+                  onPress={() => setColorMenuOpen((open) => !open)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Сменить тему виджета"
+                >
+                  <View style={styles.themeLinkText}>
+                    <Text style={[styles.themeLinkTitle, { color: theme.text.primary }]}>
+                      Сменить тему
+                    </Text>
+                    <Text style={[styles.themeLinkHint, { color: theme.text.secondary }]}>
+                      Фон, плашки и текст
+                    </Text>
+                  </View>
+                  <Feather
+                    name={colorMenuOpen ? 'chevron-up' : 'chevron-down'}
+                    size={22}
+                    color={theme.text.secondary}
+                  />
+                </Pressable>
 
-            <Text style={[styles.or, { color: theme.text.secondary }]}>или</Text>
+                <Pressable
+                  style={[
+                    styles.themeLink,
+                    { backgroundColor: theme.overlay.fill, borderColor: theme.overlay.border },
+                  ]}
+                  onPress={() => navigation.navigate('WidgetBackground', { sessionKey })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Поставить фото"
+                >
+                  <View style={styles.themeLinkText}>
+                    <Text style={[styles.themeLinkTitle, { color: theme.text.primary }]}>
+                      Поставить фото
+                    </Text>
+                    <Text style={[styles.themeLinkHint, { color: theme.text.secondary }]}>
+                      {draft.backgroundImageUri ? 'Фото на виджете' : 'Обычный фон'}
+                    </Text>
+                  </View>
+                  <Feather name="chevron-right" size={22} color={theme.text.secondary} />
+                </Pressable>
+              </View>
 
-            <Pressable
-              style={[
-                styles.button,
-                { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
-              ]}
-              onPress={() => navigation.navigate('WidgetBackground')}
-              accessibilityRole="button"
-              accessibilityLabel="Поставить фото"
-            >
-              <Text style={[styles.buttonText, { color: theme.text.primary }]}>Поставить фото</Text>
-            </Pressable>
+              {colorMenuOpen ? (
+                <ScrollView
+                  style={[
+                    styles.colorMenu,
+                    { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
+                  ]}
+                  contentContainerStyle={styles.colorMenuContent}
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <Text style={[styles.colorMenuGroupTitle, { color: theme.text.secondary }]}>
+                    Приложение
+                  </Text>
+                  <ColorThemeFollowAppSwatch
+                    selected={draft.colorChoice === 'app'}
+                    onPress={() => {
+                      patch({ colorChoice: 'app' });
+                      setColorMenuOpen(false);
+                    }}
+                  />
+                  <ColorThemeSwatchSections
+                    selectedId={themeSwatchId}
+                    onSelect={(id) => {
+                      patch({ colorChoice: id });
+                      setColorMenuOpen(false);
+                    }}
+                  />
+                </ScrollView>
+              ) : null}
+            </View>
 
             <Pressable
               style={[
@@ -331,32 +447,25 @@ export function WidgetEditorScreen({ navigation, route }: Props) {
                 { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
               ]}
               onPress={() => {
+                if (pinning) {
+                  return;
+                }
+                setPinning(true);
                 void studio
-                  .saveWidget(draft, session?.savedId)
-                  .then((id) => {
-                    bindSaved(id);
-                    Alert.alert('Сохранено', 'Виджет лежит в разделе «Свои виджеты».');
-                  })
-                  .catch(() => {
-                    Alert.alert('Ошибка', 'Не получилось сохранить виджет');
-                  });
+                  .pinWidget(draft)
+                  .catch(() => undefined)
+                  .finally(() => setPinning(false));
               }}
-              accessibilityRole="button"
-              accessibilityLabel="Сохранить"
-            >
-              <Text style={[styles.buttonText, { color: theme.text.primary }]}>Сохранить</Text>
-            </Pressable>
-
-            <Pressable
-              style={[
-                styles.button,
-                { borderColor: theme.overlay.border, backgroundColor: theme.overlay.fill },
-              ]}
-              onPress={() => void studio.pinWidget(draft)}
+              disabled={pinning}
               accessibilityRole="button"
               accessibilityLabel="На рабочий стол"
+              accessibilityState={{ disabled: pinning, busy: pinning }}
             >
-              <Text style={[styles.buttonText, { color: theme.text.primary }]}>На рабочий стол</Text>
+              {pinning ? (
+                <ActivityIndicator color={theme.text.primary} />
+              ) : (
+                <Text style={[styles.buttonText, { color: theme.text.primary }]}>На рабочий стол</Text>
+              )}
             </Pressable>
           </ScrollView>
         </View>
@@ -381,17 +490,60 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: layout.screenPadding,
+    paddingTop: 16,
     paddingBottom: 24,
   },
   placeholder: {
     paddingHorizontal: layout.screenPadding,
+    paddingTop: 16,
   },
-  or: {
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+    marginTop: 22,
+  },
+  themeLink: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  themeLinkText: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  themeLinkTitle: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 16,
+  },
+  themeLinkHint: {
     fontFamily: typography.fontFamily.sans,
-    fontSize: 14,
-    textAlign: 'center',
-    marginTop: 16,
+    fontSize: 13,
+    marginTop: 2,
+  },
+  colorMenu: {
+    marginTop: 4,
+    maxHeight: 420,
+    borderRadius: 4,
+    overflow: 'hidden',
+    borderWidth: 1,
+  },
+  colorMenuContent: {
+    paddingHorizontal: 10,
+    paddingBottom: 12,
+  },
+  colorMenuGroupTitle: {
+    fontFamily: typography.fontFamily.sansBold,
+    fontSize: 12,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
     marginBottom: 8,
+    marginTop: 4,
   },
   button: {
     minHeight: 48,
@@ -399,7 +551,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 22,
     paddingHorizontal: 12,
   },
   buttonText: {

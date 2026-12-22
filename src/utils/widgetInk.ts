@@ -4,6 +4,7 @@ export const WIDGET_PHOTO_TEXT = '#F2F0EC';
 export const WIDGET_PHOTO_MUTED = 'rgba(242, 240, 236, 0.88)';
 export const WIDGET_EMPTY_PRIMARY = '—';
 export const WIDGET_EMPTY_LABEL = 'нет дат';
+export const WIDGET_EMPTY_TIMER = 'Нет дат таймера';
 export const WIDGET_EMPTY_HOLIDAY = 'Нет событий';
 
 export function widgetInk(

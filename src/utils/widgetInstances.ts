@@ -1,5 +1,6 @@
 import { CONFIG_KEYS } from '@/types/config';
 import { getConfig, getConfigs, getConfigsReadOnly, setConfig, setConfigIsolated } from '@/services/database';
+import { withSqliteBusyRetry } from '@/services/database/queue';
 import {
   parseWidgetInstanceStore,
   serializeWidgetInstanceStore,
@@ -13,15 +14,30 @@ export type {
 } from '@/utils/widgetInstanceStore';
 export {
   consumePendingPin,
+  bindWidgetInstance,
+  dropPendingPin,
   EMPTY_WIDGET_INSTANCE_STORE,
   enqueuePendingPin,
   freezeWidgetInstance,
   instanceDraftForWidget,
   parseWidgetInstanceStore,
+  PENDING_PIN_TTL_MS,
+  pruneExpiredPending,
   removeWidgetInstance,
   serializeWidgetInstanceStore,
   widgetInstanceUris,
 } from '@/utils/widgetInstanceStore';
+
+let instanceWriteChain: Promise<unknown> = Promise.resolve();
+
+function enqueueInstanceWrite<T>(work: () => Promise<T>): Promise<T> {
+  const next = instanceWriteChain.then(work, work);
+  instanceWriteChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
 
 export async function loadWidgetInstanceStore(options?: {
   readOnly?: boolean;
@@ -56,4 +72,21 @@ export async function saveWidgetInstanceStore(
   } catch {
     await setConfigIsolated(CONFIG_KEYS.WIDGET_INSTANCE_DATA, raw);
   }
+}
+
+/** Load-modify-write с очередью процесса и retry при SQLITE_BUSY. */
+export async function mutateWidgetInstanceStore<T>(
+  fn: (store: WidgetInstanceStore) => { store: WidgetInstanceStore; result: T },
+  options?: { isolated?: boolean },
+): Promise<T> {
+  return enqueueInstanceWrite(() =>
+    withSqliteBusyRetry(async () => {
+      const store = await loadWidgetInstanceStore({ readOnly: options?.isolated });
+      const { store: next, result } = fn(store);
+      if (next !== store) {
+        await saveWidgetInstanceStore(next, { isolated: options?.isolated });
+      }
+      return result;
+    }),
+  );
 }

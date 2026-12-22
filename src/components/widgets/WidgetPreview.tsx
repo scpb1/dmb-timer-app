@@ -1,15 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { SvgXml } from 'react-native-svg';
 
 import { PositionedCoverImage } from '@/components/common/PositionedCoverImage';
-import { ScreenBackground } from '@/components/common/ScreenBackground';
 import { FramedTimerDisplay } from '@/components/timer/FramedTimerDisplay';
 import { SegmentedCircularProgress } from '@/components/timer/SegmentedCircularProgress';
 import { SegmentedLinearProgress } from '@/components/timer/SegmentedLinearProgress';
-import { TimerDotGridDisplay } from '@/components/timer/TimerDotGridDisplay';
 import { TimerStatCard } from '@/components/timer/TimerStatCard';
 import { WidgetHolidayDisplay } from '@/components/widgets/WidgetHolidayDisplay';
 import { WidgetStatsDisplay } from '@/components/widgets/WidgetStatsDisplay';
+import { useImageSizeState } from '@/hooks/useImageSize';
+import { getCachedTimerSettings } from '@/services/timerSettingsRepository';
 import type { ActiveTimer } from '@/types/timer';
 import type { TimerCenterDisplay } from '@/types/timer';
 import type {
@@ -26,6 +27,7 @@ import { getBackgroundScrimColor } from '@/utils/timerBackground';
 import {
   getCenterDisplayLabels,
   getCenterDisplayValues,
+  getDotGridMetrics,
   getLinearDisplayValues,
   getPhaseCardTitle,
   getServiceStatCardPair,
@@ -33,13 +35,16 @@ import {
   type ServiceProgress,
   type TimeBreakdown,
 } from '@/utils/timerCalculations';
-import { previewFrameSize } from '@/utils/widgetStudio';
-import { layout, useAppTheme } from '@/theme';
+import { buildDotGridSvg } from '@/utils/widgetGraphics';
+import { WIDGET_PADDING, linearWidgetMetrics } from '@/utils/widgetLayout';
+import { useWidgetPhotoBorderColor } from '@/utils/widgetPhotoBorder';
+import { nativeThemeColors, previewFrameSize } from '@/utils/widgetStudio';
+import { buildWidgetCardBackgroundSvg } from '@/utils/widgetFaceSvg';
+import { layout, useAppTheme, useColorTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 
 const CIRCULAR_DESIGN = 280;
 const CHROME_INSET = 12;
-const LINEAR_CHROME_INSET = 12;
 
 interface WidgetPreviewProps {
   catalogId: WidgetCatalogId;
@@ -116,7 +121,10 @@ function WidgetChrome({
   children: ReactNode;
 }) {
   const theme = useAppTheme();
+  const { theme: colorTheme } = useColorTheme();
   const photoUri = surface.backgroundImageUri;
+  const photoBorder = useWidgetPhotoBorderColor(photoUri);
+  const photoSize = useImageSizeState(photoUri);
   const [trackedUri, setTrackedUri] = useState(photoUri);
   const [photoReady, setPhotoReady] = useState(!photoUri);
   const [painted, setPainted] = useState(false);
@@ -128,8 +136,9 @@ function WidgetChrome({
 
   useEffect(() => {
     let alive = true;
+    let first = 0;
     let second = 0;
-    const first = requestAnimationFrame(() => {
+    first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
         if (alive) {
           setPainted(true);
@@ -139,13 +148,11 @@ function WidgetChrome({
     return () => {
       alive = false;
       cancelAnimationFrame(first);
-      if (second) {
-        cancelAnimationFrame(second);
-      }
+      cancelAnimationFrame(second);
     };
   }, []);
 
-  const shown = painted && photoReady;
+  const shown = painted && (photoReady || photoSize.failed);
 
   return (
     <View
@@ -155,7 +162,7 @@ function WidgetChrome({
         {
           width: frame.width,
           height: frame.height,
-          borderColor: theme.overlay.border,
+          borderColor: photoUri ? (photoBorder ?? theme.overlay.border) : theme.overlay.border,
           backgroundColor: theme.background.start,
         },
       ]}
@@ -180,7 +187,12 @@ function WidgetChrome({
           />
         </>
       ) : (
-        <ScreenBackground />
+        <SvgXml
+          xml={buildWidgetCardBackgroundSvg(colorTheme.id, frame.width, frame.height)}
+          width={frame.width}
+          height={frame.height}
+          style={StyleSheet.absoluteFill}
+        />
       )}
       <View
         style={[
@@ -219,13 +231,16 @@ function TimerBody({
   contentInset?: number;
 }) {
   const hasPhoto = Boolean(appearance.backgroundImageUri);
+  const { theme: colorTheme } = useColorTheme();
   const labels = getCenterDisplayLabels(activeTimer.kind);
+  const dddCountMode = getCachedTimerSettings()?.dddCountMode ?? 'calendar';
   const center = getCenterDisplayValues(
     appearance.progressBarMode,
     progress,
     appearance.percentDecimalPlaces,
     appearance.centerDisplay,
     labels,
+    { dddCountMode },
   );
   const filledCount = progress.filledSegments[appearance.progressBarMode];
   const segmentCount = progress.segmentCounts[appearance.progressBarMode];
@@ -246,6 +261,7 @@ function TimerBody({
           segmentCount={segmentCount}
           filledCount={filledCount}
           primaryValue={center.primaryValue}
+          primaryValueFont={center.primaryValueFont}
           secondaryValue={center.secondaryValue}
           unitLabel={center.unitLabel}
           progressBarMode={appearance.progressBarMode}
@@ -258,55 +274,56 @@ function TimerBody({
   }
 
   if (appearance.kind === 'linear') {
+    const metrics = linearWidgetMetrics(frame.width, frame.height);
     return (
       <View style={styles.linearWidgetBody}>
         <SegmentedLinearProgress
           mode={appearance.progressBarMode}
           segmentCount={segmentCount}
           filledCount={filledCount}
-          trackWidth={maxWidth}
+          trackWidth={metrics.barWidth}
           display={getLinearDisplayValues(
             appearance.progressBarMode,
             progress,
             appearance.percentDecimalPlaces,
             appearance.centerDisplay,
             labels,
+            { dddCountMode },
           )}
           centerDisplay={appearance.centerDisplay}
           photoBackground={hasPhoto}
           layout="widget"
+          widgetBarHeight={metrics.barHeight}
+          widgetNumberSize={metrics.numberSize}
+          widgetUnitSize={metrics.unitSize}
+          widgetGap={metrics.gap}
         />
       </View>
     );
   }
 
   if (appearance.kind === 'dotGrid') {
+    const metrics = getDotGridMetrics(appearance.progressBarMode, progress);
+    const colors = nativeThemeColors(colorTheme.id);
+    const svg = buildDotGridSvg(
+      metrics.total,
+      metrics.passed,
+      appearance.cellShape,
+      colors,
+      colorTheme.id,
+      size,
+      appearance.progressBarMode,
+      metrics.total,
+      { width: Math.max(1, maxWidth), height: Math.max(1, maxHeight) },
+      hasPhoto,
+    );
     return (
       <View style={styles.dotGridWidgetBody}>
-        <TimerDotGridDisplay
-          variant="widget"
-          mode={appearance.progressBarMode}
-          progress={progress}
-          endDate={activeTimer.endDate}
-          decimalPlaces={appearance.percentDecimalPlaces}
-          timerKind={activeTimer.kind}
-          cellShape={appearance.cellShape}
-          photoBackground={hasPhoto}
-          centerDisplay={appearance.centerDisplay}
-          contentWidth={maxWidth}
-          contentHeight={maxHeight}
-        />
+        <SvgXml xml={svg} width={Math.max(1, maxWidth)} height={Math.max(1, maxHeight)} />
       </View>
     );
   }
 
-  const frameDisplay = getCenterDisplayValues(
-    appearance.progressBarMode,
-    progress,
-    appearance.percentDecimalPlaces,
-    appearance.centerDisplay,
-    labels,
-  );
   const glyph = upcomingItemGlyph(frameUpcoming);
 
   const frameSide = Math.min(maxWidth, maxHeight);
@@ -316,8 +333,9 @@ function TimerBody({
       <FramedTimerDisplay
         layout="widget"
         frameSide={frameSide}
-        primaryValue={frameDisplay.primaryValue}
-        unitLabel={frameDisplay.unitLabel}
+        primaryValue={center.primaryValue}
+        primaryValueFont={center.primaryValueFont}
+        unitLabel={center.unitLabel}
         upcoming={frameUpcoming}
         glyph={glyph}
         photoBackground={hasPhoto}
@@ -377,10 +395,16 @@ export function WidgetPreview({
   const hasPhoto = Boolean(surface.backgroundImageUri);
   const phase = progress?.phase ?? 'active';
   const fitted = fittedFrame(size, maxWidth);
+  const linearMetrics =
+    family === 'timer' && timer.kind === 'linear'
+      ? linearWidgetMetrics(fitted.width, fitted.height)
+      : null;
   const chromeInset =
-    family === 'timer' && (timer.kind === 'linear' || timer.kind === 'dotGrid')
-      ? LINEAR_CHROME_INSET
-      : CHROME_INSET;
+    linearMetrics
+      ? linearMetrics.pad
+      : family === 'timer' && timer.kind === 'dotGrid'
+        ? WIDGET_PADDING.dotGrid
+        : CHROME_INSET;
   const chromeContentAlign =
     family === 'timer' && (timer.kind === 'linear' || timer.kind === 'dotGrid')
       ? 'stretch'
@@ -459,7 +483,6 @@ export function WidgetPreview({
             solo={soloDisplay}
             soloTitle={soloTitle ?? getPhaseCardTitle(phase, activeTimer.kind)}
             photoBackground={hasPhoto}
-            centerDisplay={centerDisplay}
           />
         </View>
       ) : phase === 'active' && pair ? (

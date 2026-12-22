@@ -61,7 +61,7 @@ export async function widgetTaskHandler(props: WidgetTaskHandlerProps) {
           error,
         );
         try {
-          props.renderWidget(await renderHomeWidget(props, 'WIDGET_UPDATE'));
+          props.renderWidget(await renderHomeWidget(props, props.widgetAction));
         } catch (retryError) {
           logger.error(
             `Не удалось перерисовать снимок виджета ${name} ${props.widgetInfo.widgetId}`,

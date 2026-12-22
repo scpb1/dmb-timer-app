@@ -89,7 +89,7 @@ export function WidgetExample({
   }
 
   return (
-    <ThemeProvider initialThemeId={draft.colorChoice} statusBar={false}>
+    <ThemeProvider key={draft.colorChoice} initialThemeId={draft.colorChoice} statusBar={false}>
       {preview}
     </ThemeProvider>
   );

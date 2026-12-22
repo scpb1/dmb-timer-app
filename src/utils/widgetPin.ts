@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
+import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
 import { isHomeWidgetName } from '@/utils/widgetShape';
 
 type WidgetPinNative = {
@@ -8,7 +9,9 @@ type WidgetPinNative = {
 
 export type WidgetPinResult = 'pinned' | 'unsupported' | 'unavailable';
 
-const ALLOWED_SIZES = new Set(['110x110', '250x40', '250x110', '110x250']);
+const ALLOWED_SIZES = new Set(
+  Object.values(WIDGET_SIZE_DP).map((size) => `${size.width}x${size.height}`),
+);
 
 /** Просит лаунчер поставить виджет. `unavailable` — в сборке ещё нет нативного модуля. */
 export async function requestPinWidget(

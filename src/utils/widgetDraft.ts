@@ -1,6 +1,11 @@
+import {
+  WIDGET_BACKGROUND_DIRECTORY,
+  WIDGET_BACKGROUND_SANDBOX_DIRECTORY,
+} from '@/constants/mediaDirectories';
 import { isColorThemeId } from '@/theme/themes';
 import type { ColorThemeId } from '@/theme/tokens';
 import {
+  DOT_GRID_CELL_SHAPES,
   STAT_CARD_MODE_LABELS,
   defaultProgressBarModeForTimerType,
   getProgressBarModeOptions,
@@ -14,6 +19,7 @@ import {
   DEFAULT_WIDGET_HOLIDAY,
   DEFAULT_WIDGET_STATS,
   DEFAULT_WIDGET_TIMER,
+  HOME_WIDGET_NAMES,
   WIDGET_CATALOG_LABELS,
   type HomeWidgetName,
   type SavedWidget,
@@ -108,19 +114,6 @@ const PROGRESS_MODES: ProgressBarMode[] = ['percent', 'days', 'weeks', 'months']
 const STAT_MODES: StatCardMode[] = ['days', 'weeks', 'months'];
 const HOLIDAY_MODES: WidgetHolidayMode[] = ['nearest', 'pinned'];
 const CENTER_DISPLAY: TimerCenterDisplay[] = ['remaining', 'elapsed'];
-const HOME_WIDGET_NAMES: HomeWidgetName[] = [
-  'TimerCircular',
-  'TimerFrame',
-  'TimerLinear',
-  'TimerDotGrid',
-  'TimerDotGridSmall',
-  'TimerDotGridTall',
-  'HolidayWidget',
-  'HolidayWidgetStrip',
-  'StatsWidget',
-  'StatsWidgetTall',
-  'StatsSoloWidget',
-];
 
 function parseWidgetUpcomingPinnedRef(
   source: Partial<WidgetDraft>,
@@ -169,8 +162,8 @@ export function widgetSizeChoices(
   catalogId: WidgetCatalogId,
   flexibleSizes: boolean,
 ): WidgetPreviewSize[] {
-  if (catalogId === 'dotGrid' && flexibleSizes) {
-    return ['small', 'wide', 'tall'];
+  if (catalogId === 'dotGrid') {
+    return ['wide', 'tall', 'small'];
   }
   if (catalogId === 'holiday') {
     return ['small', 'strip'];
@@ -182,6 +175,11 @@ export function widgetSizeChoices(
     return ['small'];
   }
   return [defaultWidgetSize(catalogId)];
+}
+
+/** В каталоге ярлык «Разные размеры» и сразу открываем выбор плитки. */
+export function catalogHasFlexibleSizes(catalogId: WidgetCatalogId): boolean {
+  return widgetSizeChoices(catalogId, false).length > 1;
 }
 
 export function homeWidgetName(
@@ -281,6 +279,23 @@ function clampDim(value: unknown, fallback: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
 }
 
+function decodeFileUri(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
+function isAppWidgetBackgroundPath(path: string): boolean {
+  const inAppDocs =
+    path.includes('/files/widget-background') || path.includes('/Documents/widget-background');
+  const inWidgetDir =
+    path.includes(`/${WIDGET_BACKGROUND_DIRECTORY}`) ||
+    path.includes(`/${WIDGET_BACKGROUND_SANDBOX_DIRECTORY}`);
+  return inAppDocs && inWidgetDir;
+}
+
 export function sanitizeWidgetBackgroundUri(value: unknown): string | null {
   if (typeof value !== 'string' || !value) {
     return null;
@@ -289,10 +304,11 @@ export function sanitizeWidgetBackgroundUri(value: unknown): string | null {
   if (!normalized.startsWith('file://')) {
     return null;
   }
-  if (normalized.includes('..')) {
+  const decoded = decodeFileUri(normalized);
+  if (!decoded || decoded.includes('..') || normalized.includes('..')) {
     return null;
   }
-  return normalized.includes('/widget-background/') ? normalized : null;
+  return isAppWidgetBackgroundPath(decoded) ? normalized : null;
 }
 
 function clampFocus(value: unknown): number {
@@ -332,7 +348,7 @@ export function parseWidgetDraft(raw: unknown, fallback?: WidgetDraft): WidgetDr
       typeof source.frameShowHoliday === 'boolean'
         ? source.frameShowHoliday
         : base.frameShowHoliday,
-    cellShape: pick(source.cellShape, ['circle', 'heart'], base.cellShape),
+    cellShape: pick(source.cellShape, DOT_GRID_CELL_SHAPES, base.cellShape),
     colorChoice: parseColorChoice(source.colorChoice),
     backgroundImageUri: sanitizeWidgetBackgroundUri(source.backgroundImageUri),
     backgroundDim: clampDim(source.backgroundDim, base.backgroundDim),

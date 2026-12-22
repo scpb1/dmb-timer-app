@@ -65,6 +65,15 @@ describe('widget background safety', () => {
       'file:///data/user/0/app/files/widget-background/a.jpg',
     );
     expect(sanitizeWidgetBackgroundUri('file:///data/user/0/app/files/widget-background/../x.jpg')).toBeNull();
+    expect(
+      sanitizeWidgetBackgroundUri('file:///data/user/0/app/files/widget-background/%2e%2e/x.jpg'),
+    ).toBeNull();
+    expect(sanitizeWidgetBackgroundUri('file:///sdcard/widget-background/evil.jpg')).toBeNull();
+    expect(
+      sanitizeWidgetBackgroundUri(
+        'file:///data/user/0/app/files/widget-background-sandbox/a.jpg',
+      ),
+    ).toBe('file:///data/user/0/app/files/widget-background-sandbox/a.jpg');
   });
 
   it('имя кропа стабильно и без короткого hash', () => {

@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
 import { PixelRatio } from 'react-native';
 import * as FileSystem from 'expo-file-system';
 import { SaveFormat, manipulateAsync } from 'expo-image-manipulator';
 
-import { WIDGET_BACKGROUND_DIRECTORY } from '@/constants/mediaDirectories';
+import {
+  WIDGET_BACKGROUND_DIRECTORY,
+  WIDGET_BACKGROUND_SANDBOX_DIRECTORY,
+} from '@/constants/mediaDirectories';
+import { getActiveDatabaseProfile } from '@/services/database/profile';
+import { registerMemoryCacheReset } from '@/services/memoryCaches';
 import { coverCropPixels } from '@/utils/coverImageFrame';
 import { logger } from '@/utils/logger';
 import { sanitizeWidgetBackgroundUri } from '@/utils/widgetDraft';
@@ -12,28 +16,53 @@ import { widgetImageDp } from '@/utils/widgetLayout';
 
 const cropCache = new Map<string, string>();
 const cropInflight = new Map<string, Promise<string | null>>();
+const TMP_MAX_AGE_MS = 10 * 60 * 1000;
+
+registerMemoryCacheReset(() => {
+  cropCache.clear();
+  cropInflight.clear();
+});
 
 export function normalizeWidgetImageUri(uri?: string | null): string | null {
   return sanitizeWidgetBackgroundUri(uri);
 }
 
-function cropDirectory(): string | null {
+async function cropDirectory(): Promise<string | null> {
   if (!FileSystem.documentDirectory) {
     return null;
   }
-  return `${FileSystem.documentDirectory}${WIDGET_BACKGROUND_DIRECTORY}crop/`;
+  const profile = await getActiveDatabaseProfile();
+  const relative =
+    profile === 'sandbox' ? WIDGET_BACKGROUND_SANDBOX_DIRECTORY : WIDGET_BACKGROUND_DIRECTORY;
+  return `${FileSystem.documentDirectory}${relative}crop/`;
 }
 
 export { cropFileName } from '@/utils/widgetCropName';
 
+async function cropFileExists(uri: string): Promise<boolean> {
+  const info = await FileSystem.getInfoAsync(uri);
+  return Boolean(info.exists && !info.isDirectory);
+}
+
 async function writeCropAtomically(from: string, destination: string): Promise<void> {
-  const temporary = `${destination}.tmp`;
-  await FileSystem.copyAsync({ from, to: temporary });
-  const existing = await FileSystem.getInfoAsync(destination);
-  if (existing.exists) {
-    await FileSystem.deleteAsync(destination, { idempotent: true });
+  if (await cropFileExists(destination)) {
+    return;
   }
-  await FileSystem.moveAsync({ from: temporary, to: destination });
+  const temporary = `${destination}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  await FileSystem.copyAsync({ from, to: temporary });
+  if (await cropFileExists(destination)) {
+    await FileSystem.deleteAsync(temporary, { idempotent: true });
+    return;
+  }
+  try {
+    await FileSystem.moveAsync({ from: temporary, to: destination });
+  } catch (error) {
+    if (await cropFileExists(destination)) {
+      await FileSystem.deleteAsync(temporary, { idempotent: true });
+      return;
+    }
+    throw error;
+  }
 }
 
 function currentPixelRatio(): number {
@@ -70,7 +99,7 @@ async function cropCoverOnce(options: {
   heightDp: number;
   cacheKey: string;
 }): Promise<string | null> {
-  const directory = cropDirectory();
+  const directory = await cropDirectory();
   const destination = directory ? `${directory}${cropFileName(options.cacheKey)}` : null;
   if (destination) {
     const existing = await FileSystem.getInfoAsync(destination);
@@ -127,6 +156,12 @@ async function cropCoverOnce(options: {
   if (!ready.exists) {
     await writeCropAtomically(cropped.uri, destination);
   }
+  if (probe.uri !== destination && probe.uri !== cropped.uri) {
+    await FileSystem.deleteAsync(probe.uri, { idempotent: true }).catch(() => undefined);
+  }
+  if (cropped.uri !== destination) {
+    await FileSystem.deleteAsync(cropped.uri, { idempotent: true }).catch(() => undefined);
+  }
   cropCache.set(options.cacheKey, destination);
   return destination;
 }
@@ -159,7 +194,10 @@ export async function resolveWidgetBackgroundImage(options: {
   });
   const cached = cropCache.get(cacheKey);
   if (cached) {
-    return cached;
+    if (await cropFileExists(cached)) {
+      return cached;
+    }
+    cropCache.delete(cacheKey);
   }
 
   const inflight = cropInflight.get(cacheKey);
@@ -187,43 +225,6 @@ export async function resolveWidgetBackgroundImage(options: {
   return work;
 }
 
-export function useWidgetBackgroundImage(
-  uri: string | null | undefined,
-  focusX: number,
-  focusY: number,
-  widthDp: number,
-  heightDp: number,
-): string | null {
-  const [resolved, setResolved] = useState<string | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const normalized = sanitizeWidgetBackgroundUri(uri);
-    if (!normalized) {
-      setResolved(null);
-      return () => {
-        alive = false;
-      };
-    }
-    void resolveWidgetBackgroundImage({
-      uri: normalized,
-      focusX,
-      focusY,
-      widthDp,
-      heightDp,
-    }).then((next) => {
-      if (alive) {
-        setResolved(next);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [uri, focusX, focusY, widthDp, heightDp]);
-
-  return resolved;
-}
-
 export async function expectedCropUris(options: {
   uri?: string | null;
   focusX: number;
@@ -232,7 +233,7 @@ export async function expectedCropUris(options: {
   heightDp: number;
 }): Promise<string[]> {
   const uri = sanitizeWidgetBackgroundUri(options.uri);
-  const directory = cropDirectory();
+  const directory = await cropDirectory();
   if (!uri || !directory) {
     return [];
   }
@@ -270,7 +271,7 @@ export async function sweepWidgetCrops(
 }
 
 export async function clearUnusedWidgetCrops(keepUris: readonly string[]): Promise<void> {
-  const directory = cropDirectory();
+  const directory = await cropDirectory();
   if (!directory) {
     return;
   }
@@ -282,12 +283,26 @@ export async function clearUnusedWidgetCrops(keepUris: readonly string[]): Promi
     keepUris.flatMap((uri) => [uri, uri.replace('file://', ''), uri.split('/').pop() ?? '']),
   );
   const files = await FileSystem.readDirectoryAsync(directory);
+  const now = Date.now();
   await Promise.all(
     files.map(async (name) => {
       const uri = `${directory}${name}`;
+      if (name.endsWith('.tmp')) {
+        const tmp = await FileSystem.getInfoAsync(uri);
+        const modified = tmp.exists && 'modificationTime' in tmp ? tmp.modificationTime * 1000 : 0;
+        if (modified > 0 && now - modified < TMP_MAX_AGE_MS) {
+          return;
+        }
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+        return;
+      }
       if (!keep.has(uri) && !keep.has(name) && !keep.has(uri.replace('file://', ''))) {
         await FileSystem.deleteAsync(uri, { idempotent: true });
       }
     }),
   );
+}
+
+export function forgetMissingCropCache(): void {
+  cropCache.clear();
 }

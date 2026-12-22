@@ -1,8 +1,9 @@
 import { FlexWidget, TextWidget } from 'react-native-android-widget';
 
 import type { WidgetPreviewSize } from '@/types/widgets';
-import { WIDGET_SIZE_DP } from '@/utils/widgetDraft';
-import { WIDGET_PADDING, scaleWidgetPx, widgetContentScale } from '@/utils/widgetLayout';
+import { inferWidgetPreviewSize } from '@/utils/widgetDraft';
+import { statsWidgetMetrics } from '@/utils/widgetLayout';
+import { WIDGET_EMPTY_PRIMARY, WIDGET_EMPTY_TIMER } from '@/utils/widgetInk';
 import type { NativeWidgetColors } from '@/utils/widgetStudio';
 import { WidgetFace } from '@/widgets/WidgetFace';
 import { nativeWidgetTextStyle, widgetFont } from '@/widgets/widgetTextStyle';
@@ -32,16 +33,8 @@ export interface NativeStatsWidgetProps {
   overlayMuted: NativeWidgetColors['overlayMuted'];
   backgroundImageUri?: string | null;
   backgroundDim?: number;
-}
-
-function statsDesignSize(layout: NativeStatsLayout) {
-  if (layout === 'solo') {
-    return WIDGET_SIZE_DP.small;
-  }
-  if (layout === 'tall') {
-    return WIDGET_SIZE_DP.tall;
-  }
-  return WIDGET_SIZE_DP.wide;
+  themeId?: string | null;
+  cardBorder?: NativeWidgetColors['overlayBorder'];
 }
 
 function StatColumn({
@@ -52,8 +45,7 @@ function StatColumn({
   text,
   muted,
   onPhoto,
-  compact,
-  scale,
+  metrics,
 }: {
   title: string;
   value: string;
@@ -62,14 +54,10 @@ function StatColumn({
   text: NativeWidgetColors['text'];
   muted: NativeWidgetColors['muted'];
   onPhoto: boolean;
-  compact?: boolean;
-  scale: number;
+  metrics: ReturnType<typeof statsWidgetMetrics>;
 }) {
   const ink = nativeWidgetTextStyle({ text, muted }, onPhoto, 'text');
   const dim = nativeWidgetTextStyle({ text, muted }, onPhoto, 'muted');
-  const detailSize = compact ? 12 : 13;
-  const detailGap = compact ? 1 : 2;
-  const detailTop = compact ? 10 : 12;
 
   return (
     <FlexWidget
@@ -77,16 +65,16 @@ function StatColumn({
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        padding: scaleWidgetPx(6, scale),
+        padding: metrics.columnPad,
       }}
     >
       <TextWidget
         text={title}
         allowFontScaling={false}
         style={{
-          fontSize: scaleWidgetPx(13, scale),
+          fontSize: metrics.titleSize,
           fontFamily: widgetFont.sans,
-          marginBottom: scaleWidgetPx(8, scale),
+          marginBottom: metrics.titleGap,
           ...dim,
         }}
       />
@@ -97,7 +85,7 @@ function StatColumn({
           truncate="END"
           maxLines={1}
           style={{
-            fontSize: scaleWidgetPx(compact ? 30 : 32, scale),
+            fontSize: metrics.valueSize,
             fontFamily: widgetFont.display,
             adjustsFontSizeToFit: true,
             textAlign: 'center',
@@ -108,9 +96,9 @@ function StatColumn({
           text={unit}
           allowFontScaling={false}
           style={{
-            fontSize: scaleWidgetPx(13, scale),
+            fontSize: metrics.unitSize,
             fontFamily: widgetFont.sans,
-            marginTop: scaleWidgetPx(2, scale),
+            marginTop: metrics.unitGap,
             textAlign: 'center',
             ...dim,
           }}
@@ -124,10 +112,10 @@ function StatColumn({
           truncate="END"
           maxLines={1}
           style={{
-            fontSize: scaleWidgetPx(detailSize, scale),
+            fontSize: metrics.detailSize,
             fontFamily: widgetFont.sans,
             textAlign: 'center',
-            marginTop: scaleWidgetPx(index === 0 ? detailTop : detailGap, scale),
+            marginTop: index === 0 ? metrics.detailTop : metrics.detailGap,
             ...dim,
           }}
         />
@@ -137,15 +125,16 @@ function StatColumn({
 }
 
 export function StatsWidget(props: NativeStatsWidgetProps) {
-  const background = props.backgroundImageUri ? 'rgba(0, 0, 0, 0)' : props.background;
   return (
     <WidgetFace
       imageUri={props.backgroundImageUri}
       dim={props.backgroundDim}
       width={props.width}
       height={props.height}
+      borderColor={props.cardBorder ?? props.overlayBorder}
+      themeId={props.themeId}
     >
-      <StatsWidgetBody {...props} background={background} />
+      <StatsWidgetBody {...props} />
     </WidgetFace>
   );
 }
@@ -164,14 +153,43 @@ function StatsWidgetBody({
   elapsedDetailLines = [],
   remainingDetailLines = [],
   soloDetailLines = [],
-  background,
   text,
   muted,
   overlayBorder,
   backgroundImageUri,
 }: NativeStatsWidgetProps) {
   const onPhoto = Boolean(backgroundImageUri);
-  const scale = widgetContentScale(width, height, statsDesignSize(layout));
+  const metrics = statsWidgetMetrics(width, height, layout);
+  const dim = nativeWidgetTextStyle({ text, muted }, onPhoto, 'muted');
+  const empty =
+    layout === 'solo'
+      ? soloValue === WIDGET_EMPTY_PRIMARY
+      : elapsedValue === WIDGET_EMPTY_PRIMARY && remainingValue === WIDGET_EMPTY_PRIMARY;
+
+  if (empty) {
+    return (
+      <FlexWidget
+        style={{
+          height: 'match_parent',
+          width: 'match_parent',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: metrics.pad,
+        }}
+      >
+        <TextWidget
+          text={WIDGET_EMPTY_TIMER}
+          allowFontScaling={false}
+          style={{
+            fontSize: 14,
+            fontFamily: widgetFont.sans,
+            textAlign: 'center',
+            ...dim,
+          }}
+        />
+      </FlexWidget>
+    );
+  }
 
   if (layout === 'solo') {
     return (
@@ -179,10 +197,9 @@ function StatsWidgetBody({
         style={{
           height: 'match_parent',
           width: 'match_parent',
-          backgroundColor: background,
           justifyContent: 'center',
           alignItems: 'center',
-          padding: scaleWidgetPx(WIDGET_PADDING.stats, scale),
+          padding: metrics.pad,
         }}
       >
         <StatColumn
@@ -193,25 +210,25 @@ function StatsWidgetBody({
           text={text}
           muted={muted}
           onPhoto={onPhoto}
-          compact
-          scale={scale}
+          metrics={metrics}
         />
       </FlexWidget>
     );
   }
 
   const tall = layout === 'tall';
+  const dividerColor = onPhoto ? 'rgba(242, 240, 236, 0.38)' : overlayBorder;
+  const tallDividerWidth = Math.max(1, Math.round((width - metrics.pad * 2) * 0.72));
 
   return (
     <FlexWidget
       style={{
         height: 'match_parent',
         width: 'match_parent',
-        backgroundColor: background,
         flexDirection: tall ? 'column' : 'row',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: scaleWidgetPx(WIDGET_PADDING.stats, scale),
+        padding: metrics.pad,
       }}
     >
       <StatColumn
@@ -222,23 +239,23 @@ function StatsWidgetBody({
         text={text}
         muted={muted}
         onPhoto={onPhoto}
-        compact
-        scale={scale}
+        metrics={metrics}
       />
       <FlexWidget
         style={
           tall
             ? {
                 height: 1,
-                width: scaleWidgetPx(72, scale),
-                backgroundColor: overlayBorder,
-                marginVertical: scaleWidgetPx(6, scale),
+                width: tallDividerWidth,
+                backgroundColor: dividerColor,
+                marginVertical: 4,
               }
             : {
                 width: 1,
-                height: scaleWidgetPx(64, scale),
-                backgroundColor: overlayBorder,
-                marginHorizontal: scaleWidgetPx(4, scale),
+                height: 'match_parent',
+                backgroundColor: dividerColor,
+                marginVertical: 4,
+                marginHorizontal: 4,
               }
         }
       />
@@ -250,8 +267,7 @@ function StatsWidgetBody({
         text={text}
         muted={muted}
         onPhoto={onPhoto}
-        compact
-        scale={scale}
+        metrics={metrics}
       />
     </FlexWidget>
   );
@@ -260,10 +276,13 @@ function StatsWidgetBody({
 export function layoutSizeToStatsLayout(
   size: WidgetPreviewSize,
   solo: boolean,
-  _viewport?: { width: number; height: number },
+  viewport?: { width: number; height: number },
 ): NativeStatsLayout {
   if (solo) {
     return 'solo';
+  }
+  if (viewport && viewport.width > 0 && viewport.height > 0) {
+    return inferWidgetPreviewSize(viewport.width, viewport.height) === 'tall' ? 'tall' : 'wide';
   }
   return size === 'tall' ? 'tall' : 'wide';
 }
