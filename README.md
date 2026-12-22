@@ -20,7 +20,7 @@
 - **Опора** — flip-карточки с подсказками (статические данные в `src/data/supportCards.ts`).
 - **Песочница** — отдельный профиль БД для демо/тестов (`src/services/database/profile.ts`).
 
-Подробнее по модулям: `docs/timer.md`, `docs/diary.md`, `docs/events.md`, `docs/letter-themes.md`, `docs/military-branches.md`.
+Подробнее по модулям: `docs/timer.md`, `docs/diary.md`, `docs/trackers.md`, `docs/events.md`, `docs/letter-themes.md`, `docs/military-branches.md`.
 
 ---
 
@@ -224,7 +224,7 @@ Jest покрывает в основном чистые функции (`src/**
 | `widgets` | `false` | Регистрация handler Android-виджетов в `index.ts`; часть настроек в таймере |
 | `biometrics` | `false` | Переключатели Face ID / отпечаток в дневнике |
 | `showShopTab` | `false` | Вкладка «Магазин» (заглушка) |
-| `showTrackersTab` | `false` | Пункт «Трекеры» в «Ещё» и экран вкладки. Код экрана остаётся в репозитории |
+| `showTrackersTab` | `true` | Пункт «Трекеры» в «Ещё» и экран вкладки |
 | `diaryPlaceholder` | `false` | Вместо дневника — заглушка «в разработке» |
 | `showPhotoElementBorderSwitches` | `false` | Окантовка «Событие» / «Таймер» на фото-фоне |
 | `milestonesChipsLayout` | `false` | Горизонтальные «плитки» в ленте вех |

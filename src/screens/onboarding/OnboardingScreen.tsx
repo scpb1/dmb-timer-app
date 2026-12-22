@@ -20,6 +20,7 @@ import { PulsingHint } from '@/components/common/PulsingHint';
 import { ServiceDurationPresets } from '@/components/common/ServiceDurationPresets';
 import { ShakeView } from '@/components/common/ShakeView';
 import { TELEGRAM_CHANNEL_TITLE, TELEGRAM_CHANNEL_URL } from '@/constants';
+import { DDD_COUNT_MODE_OPTIONS } from '@/types/timer';
 import { useOnboarding } from '@/hooks/useOnboarding';
 import { useOnboardingAudio } from '@/hooks/useOnboardingAudio';
 import { useStepTransition } from '@/hooks/useStepTransition';
@@ -77,6 +78,8 @@ export function OnboardingScreen({ onComplete }: Props) {
     setPartnerName,
     setEnlistmentDate,
     setDemobilizationDate,
+    dddCountMode,
+    setDddCountMode,
     handleContinue,
     handleSkip,
     submitName,
@@ -281,6 +284,43 @@ export function OnboardingScreen({ onComplete }: Props) {
                   themeMode={themeMode}
                   onSelect={applyServiceDuration}
                 />
+
+                <View style={styles.countMode}>
+                  <Text style={[styles.countModeLabel, { color: theme.text.secondary }]}>
+                    Считать ддд
+                  </Text>
+                  <View style={styles.countModeRow}>
+                    {DDD_COUNT_MODE_OPTIONS.map((option) => {
+                      const selected = option.value === dddCountMode;
+                      return (
+                        <Pressable
+                          key={option.value}
+                          style={[
+                            styles.countModeChip,
+                            {
+                              borderColor: selected ? theme.text.primary : theme.overlay.border,
+                              backgroundColor: theme.overlay.fill,
+                            },
+                          ]}
+                          onPress={() => setDddCountMode(option.value)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                          accessibilityLabel={option.label}
+                        >
+                          <Text
+                            style={[
+                              styles.countModeChipText,
+                              { color: theme.text.primary },
+                              selected && styles.countModeChipTextSelected,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
 
                 {error ? (
                   <Text style={[styles.errorText, { color: theme.text.accent }]}>{error}</Text>
@@ -521,5 +561,36 @@ const styles = StyleSheet.create({
   notificationsSecondaryText: {
     fontFamily: typography.fontFamily.sansBold,
     fontSize: 15,
+  },
+  countMode: {
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  countModeLabel: {
+    fontFamily: typography.fontFamily.sans,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  countModeRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  countModeChip: {
+    flex: 1,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  countModeChipText: {
+    fontFamily: typography.fontFamily.sans,
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  countModeChipTextSelected: {
+    fontFamily: typography.fontFamily.sansBold,
   },
 });

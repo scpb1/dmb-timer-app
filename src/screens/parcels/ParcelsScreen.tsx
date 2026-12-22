@@ -20,7 +20,8 @@ import { ParcelFormModal } from '@/components/parcels/ParcelFormModal';
 import { ParcelKindMenu } from '@/components/parcels/ParcelKindMenu';
 import { ParcelSettingsModal } from '@/components/parcels/ParcelSettingsModal';
 import { ParcelStatGrid } from '@/components/parcels/ParcelStatGrid';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { useParcels } from '@/hooks/useParcels';
 import type {
   ParcelEntry,
@@ -68,6 +69,7 @@ export function ParcelsScreen() {
     deleteEntry,
     undoDelete,
   } = useParcels();
+  const { bindFlatList } = useScreenBottomFadeScroll();
 
   const [kindFilter, setKindFilter] = useState<ParcelKindFilter>('all');
   const [statusFilter, setStatusFilter] = useState<ParcelStatusFilter>('all');
@@ -167,11 +169,13 @@ export function ParcelsScreen() {
           </View>
         ) : (
           <FlatList
-            data={visibleEntries}
-            keyExtractor={(item) => item.id}
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
+            {...bindFlatList({
+              data: visibleEntries,
+              keyExtractor: (item) => item.id,
+              style: styles.list,
+              contentContainerStyle: styles.listContent,
+              showsVerticalScrollIndicator: false,
+            })}
             ListHeaderComponent={
               <View style={styles.listHeader}>
                 {banner ? (

@@ -7,6 +7,7 @@ import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
 import { SupportCardTile } from '@/components/support/SupportCardTile';
 import { SupportFilter } from '@/components/support/SupportFilter';
 import { SupportFlipCard } from '@/components/support/SupportFlipCard';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { SUPPORT_CARDS } from '@/data/supportCards';
 import type { SupportCard, SupportCardFilter } from '@/types/support';
 import { layout, useAppTheme } from '@/theme';
@@ -15,6 +16,7 @@ import { filterSupportCards, getSupportCardById } from '@/utils/supportCards';
 
 export function SupportScreen() {
   const theme = useAppTheme();
+  const { bindFlatList } = useScreenBottomFadeScroll();
   const [filter, setFilter] = useState<SupportCardFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -42,13 +44,15 @@ export function SupportScreen() {
         </Text>
 
         <FlatList
-          data={cards}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          renderItem={renderItem}
-          style={styles.list}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
+          {...bindFlatList({
+            data: cards,
+            keyExtractor: (item) => item.id,
+            numColumns: 2,
+            renderItem,
+            style: styles.list,
+            contentContainerStyle: styles.listContent,
+            showsVerticalScrollIndicator: false,
+          })}
         />
       </SafeAreaView>
 

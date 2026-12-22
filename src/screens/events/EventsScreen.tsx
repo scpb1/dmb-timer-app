@@ -18,10 +18,14 @@ import { HolidayFormModal } from '@/components/events/HolidayFormModal';
 import { UndoSnackbar } from '@/components/events/UndoSnackbar';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { ScreenPageTabs } from '@/components/common/ScreenPageTabs';
-import { SegmentedControl } from '@/components/trackers/SegmentedControl';
+import { SegmentedControl } from '@/components/common/SegmentedControl';
+import { useScreenBottomFadeScroll } from '@/hooks/useScreenBottomFadeScroll';
 import { useEvents } from '@/hooks/useEvents';
 import { useHolidays } from '@/hooks/useHolidays';
 import { useServiceTimer } from '@/hooks/useServiceTimer';
+import { ScreenScrollFadeChrome } from '@/components/common/ScreenScrollFadeChrome';
+import { setScreenBottomFadeHidden } from '@/utils/screenBottomFade';
+import { setScreenTopFadeHidden } from '@/utils/screenTopFade';
 import type { DisplayEvent } from '@/types/events';
 import type { DisplayHoliday } from '@/types/holidays';
 import {
@@ -345,6 +349,14 @@ export function EventsScreen() {
 
   const pendingHoliday = pendingHolidayDeletion !== null;
   const isLoading = eventsLoading || holidaysLoading;
+  const { bindFlatList } = useScreenBottomFadeScroll({ trackTopFade: true });
+
+  useEffect(() => {
+    if (!isLoading && rows.length === 0) {
+      setScreenBottomFadeHidden(true);
+      setScreenTopFadeHidden(true);
+    }
+  }, [isLoading, rows.length]);
   const theme = useAppTheme();
 
   useEffect(() => {
@@ -413,31 +425,35 @@ export function EventsScreen() {
             <Text style={[styles.emptyText, { color: theme.text.secondary }]}>{emptyMessage(filter)}</Text>
           </View>
         ) : (
-          <FlatList
-            ref={listRef}
-            data={rows}
-            keyExtractor={(row) => row.key}
-            renderItem={renderRow}
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            initialNumToRender={Math.max(16, upcomingIndex + 6)}
-            getItemLayout={(_data, index) => {
-              const layout = rowLayouts[index];
-              return {
-                length: layout?.length ?? ITEM_ROW_HEIGHT,
-                offset: layout?.offset ?? 0,
-                index,
-              };
-            }}
-            onScrollToIndexFailed={(info) => {
-              listRef.current?.scrollToOffset({
-                offset: info.averageItemLength * info.index,
-                animated: false,
-              });
-              setTimeout(scrollToUpcoming, 80);
-            }}
-          />
+          <ScreenScrollFadeChrome>
+            <FlatList
+              {...bindFlatList({
+                ref: listRef,
+                data: rows,
+                keyExtractor: (row) => row.key,
+                renderItem: renderRow,
+                style: styles.scroll,
+                contentContainerStyle: styles.scrollContent,
+                showsVerticalScrollIndicator: false,
+                initialNumToRender: Math.max(16, upcomingIndex + 6),
+                getItemLayout: (_data, index) => {
+                  const layout = rowLayouts[index];
+                  return {
+                    length: layout?.length ?? ITEM_ROW_HEIGHT,
+                    offset: layout?.offset ?? 0,
+                    index,
+                  };
+                },
+                onScrollToIndexFailed: (info) => {
+                  listRef.current?.scrollToOffset({
+                    offset: info.averageItemLength * info.index,
+                    animated: false,
+                  });
+                  setTimeout(scrollToUpcoming, 80);
+                },
+              })}
+            />
+          </ScreenScrollFadeChrome>
         )}
 
         <UndoSnackbar

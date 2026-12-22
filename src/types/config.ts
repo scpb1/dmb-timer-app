@@ -22,6 +22,8 @@ export const CONFIG_KEYS = {
   TIMER_PHOTO_UPCOMING_BORDER: 'timer_photo_upcoming_border',
   DOT_GRID_CELL_SHAPE: 'dot_grid_cell_shape',
   MILESTONES_LAYOUT: 'timer_milestones_layout',
+  /** 'calendar' | 'timer' — как считать ддд и даты вех */
+  DDD_COUNT_MODE: 'ddd_count_mode',
   EVENTS_DATA: 'events_data',
   HOLIDAYS_DATA: 'holidays_data',
   TRACKERS_CALLS_DATA: 'trackers_calls_data',
