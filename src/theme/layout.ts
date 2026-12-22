@@ -11,4 +11,8 @@ export const layout = {
   pageTabsMarginBottom: 12,
   /** Зазор между двумя рядами вкладок, если их больше одного. */
   pageTabsGap: 8,
+  /** Нижний отступ экрана под плавающий таббар (совпадает с paddingBottom на таб-экранах). */
+  tabBarScrollClearance: 96,
+  /** Высота градиента, смягчающего обрезку контента над этой зоной. */
+  contentBottomFadeHeight: 23,
 } as const;

@@ -24,6 +24,9 @@ export interface ContextMenuItem {
   id: string;
   label: string;
   selected?: boolean;
+  fontFamily?: string;
+  /** Значок отдельно от подписи: жирный шрифт выбранного пункта его не наклоняет. */
+  mark?: string;
 }
 
 const SCREEN_MARGIN = 12;
@@ -104,6 +107,8 @@ export function ContextMenu({
     }, AUTO_DISMISS_MS);
   };
 
+  const itemsKey = items.map((item) => `${item.id}:${item.selected ? 1 : 0}`).join('|');
+
   useEffect(() => {
     if (!visible) {
       clearDismiss();
@@ -111,7 +116,7 @@ export function ContextMenu({
     }
     scheduleDismiss();
     return clearDismiss;
-  }, [anchor, visible]);
+  }, [anchor, itemsKey, visible]);
 
   useEffect(() => {
     if (!visible || !scrollable) {
@@ -179,18 +184,31 @@ export function ContextMenu({
         ]}
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(item.selected) }}
-        accessibilityLabel={item.label}
+        accessibilityLabel={item.mark ? `${item.mark} ${item.label}` : item.label}
       >
-        <Text
-          style={[
-            styles.itemText,
-            { color: item.selected ? theme.text.accent : theme.text.primary },
-            item.selected && styles.itemTextSelected,
-          ]}
-          numberOfLines={3}
-        >
-          {item.label}
-        </Text>
+        <View style={styles.itemRow}>
+          {item.mark ? (
+            <Text
+              style={[
+                styles.itemText,
+                { color: item.selected ? theme.text.accent : theme.text.primary },
+              ]}
+            >
+              {item.mark}
+            </Text>
+          ) : null}
+          <Text
+            style={[
+              styles.itemText,
+              styles.itemLabel,
+              { color: item.selected ? theme.text.accent : theme.text.primary },
+              item.fontFamily ? { fontFamily: item.fontFamily } : item.selected && styles.itemTextSelected,
+            ]}
+            numberOfLines={3}
+          >
+            {item.label}
+          </Text>
+        </View>
       </Pressable>
     );
   });
@@ -295,6 +313,14 @@ const styles = StyleSheet.create({
   item: {
     paddingVertical: 13,
     paddingHorizontal: 16,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  itemLabel: {
+    flexShrink: 1,
   },
   itemText: {
     fontFamily: typography.fontFamily.sans,

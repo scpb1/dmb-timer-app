@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FEATURES } from '@/constants';
 import { bindRitualTabNavigation } from '@/navigation/ritualTabBridge';
-import { useAppTheme, useColorTheme } from '@/theme';
+import { isMainTabChromeVisible, nestedTabRouteName } from '@/navigation/tabChrome';
+import { useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
 import type { MainTabParamList } from '@/types/navigation';
 import {
@@ -62,7 +62,7 @@ const MORE_ITEMS: { name: TabName; title: string; hint: string }[] = [
   {
     name: 'Diary',
     title: 'Дневник',
-    hint: 'Своя страница и письмо ему',
+    hint: 'Личный дневник и письма любимому солдату',
   },
   {
     name: 'Support',
@@ -86,15 +86,19 @@ const MORE_ITEMS: { name: TabName; title: string; hint: string }[] = [
   },
 ];
 
-const HIDDEN_TAB_ROUTES = new Set([
-  'PersonalDiary',
-  'LetterTheme',
-  'LetterEditor',
-  'Settings',
-  'TimerSettings',
-  'TimerPhoto',
-  'ColorThemes',
-]);
+const MORE_TAB_ENABLED: Partial<Record<TabName, boolean>> = {
+  Trackers: FEATURES.showTrackersTab,
+  Shop: FEATURES.showShopTab,
+  Parcels: FEATURES.showParcelsTab,
+  Support: FEATURES.showSupportTab,
+  Centimeter: FEATURES.showCentimeterTab,
+  Pack: FEATURES.showPackTab,
+  Medals: FEATURES.showMedalsTab,
+};
+
+function isMoreItemVisible(name: TabName) {
+  return MORE_TAB_ENABLED[name] ?? true;
+}
 
 const PHOTO_ICON = '#F2F0EC';
 const PHOTO_ICON_MUTED = 'rgba(242, 240, 236, 0.55)';
@@ -102,12 +106,9 @@ const PHOTO_ICON_MUTED = 'rgba(242, 240, 236, 0.55)';
 /** Нижняя панель: события, главная и три полоски «Ещё». */
 export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
   const theme = useAppTheme();
-  const { theme: colorTheme } = useColorTheme();
   const insets = useSafeAreaInsets();
-  const sheetBackground =
-    colorTheme.scheme === 'light' ? 'rgba(255, 255, 255, 0.94)' : theme.overlay.fill;
   const currentRoute = state.routes[state.index];
-  const nestedName = getFocusedRouteNameFromRoute(currentRoute) ?? currentRoute.name;
+  const nestedName = nestedTabRouteName(state);
   const [hasPhotoBackground, setHasPhotoBackground] = useState(getTimerPhotoBackgroundActive);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -119,12 +120,12 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     return () => bindRitualTabNavigation(null);
   }, [navigation]);
 
-  if (HIDDEN_TAB_ROUTES.has(nestedName)) {
+  if (!isMainTabChromeVisible(state)) {
     return null;
   }
 
   const currentTab = currentRoute.name as TabName;
-  const isTimerScreen = currentRoute.name === 'Home' && !HIDDEN_TAB_ROUTES.has(nestedName);
+  const isTimerScreen = currentRoute.name === 'Home' && isMainTabChromeVisible(state);
   const photoStyle = isTimerScreen && hasPhotoBackground;
   const moreActive = MORE_ROUTES.has(currentTab);
 
@@ -213,7 +214,9 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
           accessibilityRole="button"
           accessibilityState={{ selected: moreActive, expanded: moreOpen }}
           accessibilityLabel="Ещё"
-          accessibilityHint="Посылки, виджеты, дневник, опора, сантиметр, пачка и медали"
+          accessibilityHint={MORE_ITEMS.filter((item) => isMoreItemVisible(item.name))
+            .map((item) => item.title)
+            .join(', ')}
         >
           <Feather name="menu" size={22} color={iconFor(moreActive, false)} />
           <View style={[styles.indicator, { backgroundColor: indicatorFor(moreActive, false) }]} />
@@ -227,14 +230,14 @@ export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
             style={[
               styles.sheet,
               {
-                backgroundColor: sheetBackground,
+                backgroundColor: theme.background.start,
                 borderColor: theme.overlay.border,
                 marginBottom: Math.max(insets.bottom, 10) + 72,
               },
             ]}
           >
             <ScrollView bounces={false} style={styles.sheetScroll}>
-              {MORE_ITEMS.filter((item) => FEATURES.showTrackersTab || item.name !== 'Trackers').map((item, index, visibleItems) => (
+              {MORE_ITEMS.filter((item) => isMoreItemVisible(item.name)).map((item, index, visibleItems) => (
                 <Pressable
                   key={item.name}
                   style={[

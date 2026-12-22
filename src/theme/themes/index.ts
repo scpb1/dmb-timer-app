@@ -71,6 +71,11 @@ export const COLOR_THEMES: AppColorTheme[] = COLOR_THEME_IDS.map((id) =>
   softenAppTheme(COLOR_THEME_BY_ID[id]),
 );
 
+/** Темы до блока «Палитры» в настройках таймера; новые палитры в выборе скрыты. */
+export const USER_VISIBLE_COLOR_THEME_COUNT = 21;
+
+export const USER_VISIBLE_COLOR_THEMES = COLOR_THEMES.slice(0, USER_VISIBLE_COLOR_THEME_COUNT);
+
 export function isColorThemeId(value: string): value is ColorThemeId {
   return Object.prototype.hasOwnProperty.call(COLOR_THEME_BY_ID, value);
 }

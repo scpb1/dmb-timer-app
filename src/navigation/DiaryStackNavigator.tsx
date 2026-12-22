@@ -13,20 +13,20 @@ const Stack = createStackNavigator<DiaryStackParamList>();
 export function DiaryStackNavigator() {
   return (
     <TabErrorBoundary>
-    <Stack.Navigator
-      initialRouteName="DiaryHome"
-      screenOptions={{
-        headerShown: false,
-        animationEnabled: true,
-        cardStyle: { backgroundColor: 'transparent' },
-      }}
-    >
-      <Stack.Screen name="DiaryHome" component={DiaryHomeScreen} />
-      <Stack.Screen name="Settings" component={SettingsScreen} />
-      <Stack.Screen name="PersonalDiary" component={PersonalDiaryScreen} />
-      <Stack.Screen name="LetterTheme" component={LetterThemeScreen} />
-      <Stack.Screen name="LetterEditor" component={LetterDiaryScreen} />
-    </Stack.Navigator>
+      <Stack.Navigator
+        initialRouteName="DiaryHome"
+        screenOptions={{
+          headerShown: false,
+          animationEnabled: true,
+          cardStyle: { backgroundColor: 'transparent' },
+        }}
+      >
+        <Stack.Screen name="DiaryHome" component={DiaryHomeScreen} />
+        <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="PersonalDiary" component={PersonalDiaryScreen} />
+        <Stack.Screen name="LetterTheme" component={LetterThemeScreen} />
+        <Stack.Screen name="LetterEditor" component={LetterDiaryScreen} />
+      </Stack.Navigator>
     </TabErrorBoundary>
   );
 }

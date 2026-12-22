@@ -22,6 +22,15 @@ describe('color themes', () => {
     }
   });
 
+  it('лён и графит сохраняют фирменный акцент и оттенки праздников из палитры', () => {
+    for (const id of [DEFAULT_LIGHT_THEME_ID, DEFAULT_DARK_THEME_ID] as const) {
+      const raw = COLOR_THEME_BY_ID[id].colors;
+      const resolved = getColorTheme(id).colors;
+      expect(resolved.text.accent).toBe(raw.text.accent);
+      expect(resolved.holiday).toEqual(raw.holiday);
+    }
+  });
+
   it('светлая и тёмная совместимые палитры берутся из дефолтных тем', () => {
     expect(colors.light).toEqual(getColorTheme(DEFAULT_LIGHT_THEME_ID).colors);
     expect(colors.dark).toEqual(getColorTheme(DEFAULT_DARK_THEME_ID).colors);

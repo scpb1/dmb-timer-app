@@ -9,6 +9,8 @@ export interface DropdownOption<T extends string | number> {
   value: T;
   label: string;
   swatch?: string;
+  /** Значок отдельно от подписи, чтобы жирный шрифт выбранной кнопки его не наклонял. */
+  mark?: string;
 }
 
 interface SettingsDropdownProps<T extends string | number> {

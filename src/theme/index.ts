@@ -7,6 +7,8 @@ export {
   COLOR_THEME_BY_ID,
   DEFAULT_DARK_THEME_ID,
   DEFAULT_LIGHT_THEME_ID,
+  USER_VISIBLE_COLOR_THEME_COUNT,
+  USER_VISIBLE_COLOR_THEMES,
   getColorTheme,
   isColorThemeId,
 } from './themes';

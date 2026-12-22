@@ -19,6 +19,9 @@ import { SupportScreen } from '@/screens/support/SupportScreen';
 import { openRitualTab } from '@/navigation/ritualTabBridge';
 import { DiaryStackNavigator } from './DiaryStackNavigator';
 import { HomeStackNavigator } from './HomeStackNavigator';
+import { ScreenContentBottomFade } from '@/components/common/ScreenContentBottomFade';
+import { ScreenBottomFadeRouteReset } from '@/navigation/ScreenBottomFadeRouteReset';
+import { isContentBottomFadeVisible } from '@/navigation/tabChrome';
 import { CustomTabBar } from './CustomTabBar';
 import { TabErrorBoundary } from './TabErrorBoundary';
 
@@ -53,7 +56,13 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
       <Tab.Navigator
         initialRouteName="Home"
         backBehavior="history"
-        tabBar={(props) => <CustomTabBar {...props} />}
+        tabBar={(props) => (
+          <View style={styles.tabChromeLayer} pointerEvents="box-none">
+            <ScreenBottomFadeRouteReset tabState={props.state} />
+            <ScreenContentBottomFade visible={isContentBottomFadeVisible(props.state)} />
+            <CustomTabBar {...props} />
+          </View>
+        )}
         sceneContainerStyle={{ backgroundColor: 'transparent' }}
         screenOptions={{
           headerShown: false,
@@ -88,20 +97,24 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
             )
           }
         </Tab.Screen>
-        <Tab.Screen name="Parcels">
-          {() => (
-            <TabErrorBoundary>
-              <ParcelsScreen />
-            </TabErrorBoundary>
-          )}
-        </Tab.Screen>
-        <Tab.Screen name="Support">
-          {() => (
-            <TabErrorBoundary>
-              <SupportScreen />
-            </TabErrorBoundary>
-          )}
-        </Tab.Screen>
+        {FEATURES.showParcelsTab ? (
+          <Tab.Screen name="Parcels">
+            {() => (
+              <TabErrorBoundary>
+                <ParcelsScreen />
+              </TabErrorBoundary>
+            )}
+          </Tab.Screen>
+        ) : null}
+        {FEATURES.showSupportTab ? (
+          <Tab.Screen name="Support">
+            {() => (
+              <TabErrorBoundary>
+                <SupportScreen />
+              </TabErrorBoundary>
+            )}
+          </Tab.Screen>
+        ) : null}
         {FEATURES.showTrackersTab ? (
           <Tab.Screen name="Trackers">
             {() => (
@@ -125,29 +138,37 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
             )}
           </Tab.Screen>
         ) : null}
-        <Tab.Screen name="Centimeter">
-          {() => (
-            <TabErrorBoundary>
-              <CentimeterScreen />
-            </TabErrorBoundary>
-          )}
-        </Tab.Screen>
-        <Tab.Screen name="Pack">
-          {() => (
-            <TabErrorBoundary>
-              <PackScreen />
-            </TabErrorBoundary>
-          )}
-        </Tab.Screen>
-        <Tab.Screen name="Medals">
-          {() => (
-            <TabErrorBoundary>
-              <MedalsScreen />
-            </TabErrorBoundary>
-          )}
-        </Tab.Screen>
+        {FEATURES.showCentimeterTab ? (
+          <Tab.Screen name="Centimeter">
+            {() => (
+              <TabErrorBoundary>
+                <CentimeterScreen />
+              </TabErrorBoundary>
+            )}
+          </Tab.Screen>
+        ) : null}
+        {FEATURES.showPackTab ? (
+          <Tab.Screen name="Pack">
+            {() => (
+              <TabErrorBoundary>
+                <PackScreen />
+              </TabErrorBoundary>
+            )}
+          </Tab.Screen>
+        ) : null}
+        {FEATURES.showMedalsTab ? (
+          <Tab.Screen name="Medals">
+            {() => (
+              <TabErrorBoundary>
+                <MedalsScreen />
+              </TabErrorBoundary>
+            )}
+          </Tab.Screen>
+        ) : null}
       </Tab.Navigator>
-      <MedalCelebration onOpenMedals={() => openRitualTab('Medals')} />
+      {FEATURES.showMedalsTab ? (
+        <MedalCelebration onOpenMedals={() => openRitualTab('Medals')} />
+      ) : null}
     </View>
   );
 }
@@ -155,6 +176,9 @@ export function MainTabNavigator({ onResetToOnboarding }: MainTabNavigatorProps)
 const styles = StyleSheet.create({
   shell: {
     flex: 1,
+  },
+  tabChromeLayer: {
+    ...StyleSheet.absoluteFillObject,
   },
   diaryMessage: {
     fontFamily: typography.fontFamily.sans,

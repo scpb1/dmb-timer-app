@@ -22,6 +22,9 @@ const PROGRESS_ACCENT_DEEPEN: Partial<Record<ColorThemeId, { drop: number; satur
   caramel: { drop: 0.14, saturation: 1.14 },
 };
 
+/** Базовые темы: акцент и праздничные оттенки задаются в файле палитры. */
+const PRESERVE_BRAND_ACCENT_IDS = new Set<ColorThemeId>(['linen', 'graphite']);
+
 function contrastLevelForTheme(id: ColorThemeId): ContrastLevel {
   if (TEXT_CONTRAST_STRONG_IDS.has(id)) {
     return 'strong';
@@ -233,6 +236,13 @@ export function softenSwatchColors(swatch: readonly string[]): string[] {
 export function softenAppTheme(theme: AppColorTheme): AppColorTheme {
   const contrastLevel = contrastLevelForTheme(theme.id);
   let colors = softenColorTokens(theme.colors, theme.scheme, { contrastLevel });
+  if (PRESERVE_BRAND_ACCENT_IDS.has(theme.id)) {
+    colors = {
+      ...colors,
+      text: { ...colors.text, accent: theme.colors.text.accent },
+      holiday: { ...theme.colors.holiday },
+    };
+  }
   const progressDeepen = PROGRESS_ACCENT_DEEPEN[theme.id];
   if (progressDeepen && colors.text.accent.startsWith('#')) {
     colors = {

@@ -56,19 +56,32 @@ function SegmentButton<T extends string | number>({
       onPress={() => onChange(option.value)}
       accessibilityRole="button"
       accessibilityState={{ selected: isSelected }}
-      accessibilityLabel={option.label}
+      accessibilityLabel={option.mark ? `${option.mark} ${option.label}` : option.label}
     >
-      <Text
-        style={[
-          styles.segmentText,
-          compact && styles.segmentTextCompact,
-          { color: theme.text.primary },
-          isSelected && { fontFamily: typography.fontFamily.sansBold },
-        ]}
-        numberOfLines={1}
-      >
-        {option.label}
-      </Text>
+      <View style={styles.segmentContent}>
+        {option.mark ? (
+          <Text
+            style={[
+              styles.segmentText,
+              compact && styles.segmentTextCompact,
+              { color: theme.text.primary },
+            ]}
+          >
+            {option.mark}
+          </Text>
+        ) : null}
+        <Text
+          style={[
+            styles.segmentText,
+            compact && styles.segmentTextCompact,
+            { color: theme.text.primary },
+            isSelected && { fontFamily: typography.fontFamily.sansBold },
+          ]}
+          numberOfLines={1}
+        >
+          {option.label}
+        </Text>
+      </View>
     </Pressable>
   );
 }
@@ -162,6 +175,12 @@ const styles = StyleSheet.create({
   segmentCompact: {
     paddingVertical: 10,
     paddingHorizontal: 4,
+  },
+  segmentContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
   },
   segmentText: {
     fontFamily: typography.fontFamily.sans,

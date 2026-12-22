@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 
+import { useScreenBottomFadePageAtRest } from '@/hooks/useScreenBottomFadeScroll';
 import { ScreenHeader } from '@/components/common/ScreenHeader';
 import { layout, useAppTheme } from '@/theme';
 import { typography } from '@/theme/typography';
@@ -15,6 +16,7 @@ interface PlaceholderScreenProps {
 
 export function PlaceholderScreen({ title, eyebrow, message }: PlaceholderScreenProps) {
   const theme = useAppTheme();
+  useScreenBottomFadePageAtRest();
 
   return (
     <View style={styles.root}>

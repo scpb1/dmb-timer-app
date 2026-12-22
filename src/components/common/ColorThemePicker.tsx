@@ -1,11 +1,50 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { COLOR_THEME_IDS, COLOR_THEMES, useAppTheme, useColorTheme } from '@/theme';
-import type { AppColorTheme } from '@/theme/tokens';
+import {
+  USER_VISIBLE_COLOR_THEMES,
+  getColorTheme,
+  useAppTheme,
+  useColorTheme,
+  type AppColorTheme,
+} from '@/theme';
 import { typography } from '@/theme/typography';
 
-/** Темы до блока «Палитры»: их показываем. Новые палитры в списке скрыты. */
-const VISIBLE_THEME_COUNT = 21;
+export function ColorThemeSwatch({
+  item,
+  selected,
+  onPress,
+  accessibilityLabel,
+}: {
+  item: Pick<AppColorTheme, 'colors'>;
+  selected: boolean;
+  onPress: () => void;
+  accessibilityLabel: string;
+}) {
+  const theme = useAppTheme();
+
+  return (
+    <Pressable
+      style={styles.cell}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={accessibilityLabel}
+    >
+      <View
+        style={[
+          styles.swatch,
+          {
+            backgroundColor: item.colors.background.mid,
+            borderColor: selected ? theme.text.accent : item.colors.overlay.border,
+            borderWidth: selected ? 2 : 1,
+          },
+        ]}
+      >
+        <View style={[styles.swatchDot, { backgroundColor: item.colors.text.accent }]} />
+      </View>
+    </Pressable>
+  );
+}
 
 function ThemeSwatchGrid({
   items,
@@ -16,61 +55,72 @@ function ThemeSwatchGrid({
   themeId: string;
   onSelect: (id: AppColorTheme['id']) => void;
 }) {
-  const theme = useAppTheme();
+  return (
+    <View style={styles.grid}>
+      {items.map((item) => (
+        <ColorThemeSwatch
+          key={item.id}
+          item={item}
+          selected={item.id === themeId}
+          accessibilityLabel={item.name}
+          onPress={() => void onSelect(item.id)}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function ColorThemeFollowAppSwatch({
+  selected,
+  onPress,
+}: {
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { themeId } = useColorTheme();
+  const preview = getColorTheme(themeId);
 
   return (
     <View style={styles.grid}>
-      {items.map((item) => {
-        const selected = item.id === themeId;
-        return (
-          <Pressable
-            key={item.id}
-            style={styles.cell}
-            onPress={() => void onSelect(item.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            accessibilityLabel={item.name}
-          >
-            <View
-              style={[
-                styles.swatch,
-                {
-                  backgroundColor: item.colors.background.mid,
-                  borderColor: selected ? theme.text.accent : item.colors.overlay.border,
-                  borderWidth: selected ? 2 : 1,
-                },
-              ]}
-            >
-              <View style={[styles.swatchDot, { backgroundColor: item.colors.text.accent }]} />
-            </View>
-          </Pressable>
-        );
-      })}
+      <ColorThemeSwatch
+        item={preview}
+        selected={selected}
+        accessibilityLabel="Тема приложения"
+        onPress={onPress}
+      />
+    </View>
+  );
+}
+
+export function ColorThemeSwatchSections({
+  selectedId,
+  onSelect,
+  themes = USER_VISIBLE_COLOR_THEMES,
+}: {
+  selectedId: string;
+  onSelect: (id: AppColorTheme['id']) => void;
+  themes?: AppColorTheme[];
+}) {
+  const theme = useAppTheme();
+  const lightThemes = themes.filter((item) => item.scheme === 'light');
+  const darkThemes = themes.filter((item) => item.scheme === 'dark');
+
+  return (
+    <View style={styles.wrap}>
+      <Text style={[styles.groupTitle, { color: theme.text.secondary }]}>Светлые</Text>
+      <ThemeSwatchGrid items={lightThemes} themeId={selectedId} onSelect={onSelect} />
+
+      <Text style={[styles.groupTitle, { color: theme.text.secondary }]}>Тёмные</Text>
+      <ThemeSwatchGrid items={darkThemes} themeId={selectedId} onSelect={onSelect} />
     </View>
   );
 }
 
 /** Сетка тем: однотонный фон и точка акцента. */
 export function ColorThemePicker() {
-  const theme = useAppTheme();
   const { themeId, setColorTheme } = useColorTheme();
 
-  const byId = new Map(COLOR_THEMES.map((t) => [t.id, t] as const));
-  const visibleThemes = COLOR_THEME_IDS.slice(0, VISIBLE_THEME_COUNT)
-    .map((id) => byId.get(id))
-    .filter((t): t is AppColorTheme => t != null);
-  const lightThemes = visibleThemes.filter((item) => item.scheme === 'light');
-  const darkThemes = visibleThemes.filter((item) => item.scheme === 'dark');
-
-  return (
-    <View style={styles.wrap}>
-      <Text style={[styles.groupTitle, { color: theme.text.secondary }]}>Светлые</Text>
-      <ThemeSwatchGrid items={lightThemes} themeId={themeId} onSelect={setColorTheme} />
-
-      <Text style={[styles.groupTitle, { color: theme.text.secondary }]}>Тёмные</Text>
-      <ThemeSwatchGrid items={darkThemes} themeId={themeId} onSelect={setColorTheme} />
-    </View>
-  );
+  return <ColorThemeSwatchSections selectedId={themeId} onSelect={setColorTheme} />;
 }
 
 const styles = StyleSheet.create({

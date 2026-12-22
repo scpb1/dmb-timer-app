@@ -30,6 +30,9 @@ export function ThemeProvider({
   statusBar?: boolean;
 }) {
   const [themeId, setThemeId] = useState<ColorThemeId>(initialThemeId);
+  // Корневой провайдер сам хранит тему. Вложенный (превью виджета) должен
+  // следовать за initialThemeId: иначе цвет меняется только при первом выборе.
+  const resolvedThemeId = statusBar ? themeId : initialThemeId;
 
   const setColorTheme = useCallback(async (id: ColorThemeId) => {
     setThemeId(id);
@@ -45,15 +48,15 @@ export function ThemeProvider({
     }
   }, [statusBar]);
 
-  const theme = getColorTheme(themeId);
+  const theme = getColorTheme(resolvedThemeId);
   const value = useMemo(
     () => ({
       theme,
-      themeId,
+      themeId: resolvedThemeId,
       colors: theme.colors,
       setColorTheme,
     }),
-    [theme, themeId, setColorTheme],
+    [theme, resolvedThemeId, setColorTheme],
   );
 
   return (
